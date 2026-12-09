@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/config"
@@ -28,6 +29,10 @@ type TenantTestDatabase struct {
 	Admin     *sqlx.DB
 	App       *appdb.DB
 	AdminDSN  string
+	// AppConfig is the app-role configuration the runtime pool was built
+	// from. Tests that construct the full application (rather than a single
+	// repository) reuse it so both connections target the same container.
+	AppConfig config.AppDBConfig
 }
 
 // SetupTenantTestDatabase starts PostgreSQL, applies the integration fixture
@@ -69,6 +74,15 @@ func SetupTenantTestDatabase(
 		return nil, fmt.Errorf("connect as migration role: %w", err)
 	}
 
+	// Migrations read the runtime role from app.role and never create
+	// credentials. Integration tests own the container, so they provision the
+	// role before migrating.
+	if err := ensureAppRole(ctx, admin); err != nil {
+		_ = admin.Close()
+		_ = terminateContainer(container)
+		return nil, err
+	}
+
 	// golang-migrate needs a URL-form DSN; sqlx uses the key/value form above.
 	migrationURL, err := container.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
@@ -76,7 +90,16 @@ func SetupTenantTestDatabase(
 		_ = terminateContainer(container)
 		return nil, fmt.Errorf("container connection string: %w", err)
 	}
-	if err := RunMigrations(migrationURL, migrationsPath); err != nil {
+	parsedMigrationURL, err := url.Parse(migrationURL)
+	if err != nil {
+		_ = admin.Close()
+		_ = terminateContainer(container)
+		return nil, fmt.Errorf("parse migration connection string: %w", err)
+	}
+	migrationOptions := parsedMigrationURL.Query()
+	migrationOptions.Set("options", "-c app.role="+tenantTestAppUser)
+	parsedMigrationURL.RawQuery = migrationOptions.Encode()
+	if err := RunMigrations(parsedMigrationURL.String(), migrationsPath); err != nil {
 		_ = admin.Close()
 		_ = terminateContainer(container)
 		return nil, fmt.Errorf("apply integration migrations: %w", err)
@@ -110,7 +133,28 @@ func SetupTenantTestDatabase(
 		Admin:     admin,
 		App:       app,
 		AdminDSN:  adminDSN,
+		AppConfig: appConfig,
 	}, nil
+}
+
+// ensureAppRole creates the least-privileged runtime role the production
+// migrations grant to. The password is the constant the test app connection
+// uses; it never leaves the disposable container.
+func ensureAppRole(ctx context.Context, admin *sqlx.DB) error {
+	const createRole = `
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'attendance_app') THEN
+        CREATE ROLE attendance_app LOGIN PASSWORD 'app_password';
+    END IF;
+END
+$$;
+GRANT USAGE ON SCHEMA public TO attendance_app;`
+
+	if _, err := admin.ExecContext(ctx, createRole); err != nil {
+		return fmt.Errorf("provision app role: %w", err)
+	}
+	return nil
 }
 
 func (db *TenantTestDatabase) Close() error {

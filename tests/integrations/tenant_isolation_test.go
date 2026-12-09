@@ -22,7 +22,10 @@ type tenantFixture struct {
 func newTenantFixture(t *testing.T) *tenantFixture {
 	t.Helper()
 
-	suite, err := testutil.SetupTenantTestDatabase(context.Background(), "migrations")
+	suite, err := testutil.SetupTenantTestDatabase(
+		context.Background(),
+		"tests/integrations/migrations",
+	)
 	if err != nil {
 		t.Fatalf("setup tenant test database: %v", err)
 	}

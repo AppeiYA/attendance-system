@@ -1,0 +1,1241 @@
+openapi: 3.1.0
+info:
+  title: Attendance System API
+  version: 0.1.0
+  description: |
+    Multi-tenant attendance system HTTP API.
+
+    ### Response Envelope
+    All `/auth`, `/me`, and `/platform` endpoints wrap responses in a standard envelope:
+    - Success: `{ "success": true, "message": "...", "data": ... }` (`data` is omitted when empty).
+    - Error: `{ "success": false, "message": "..." }`
+    - Validation error (`400`): `{ "success": false, "message": "invalid request body", "error": "validation_error", "details": [{ "field": "...", "message": "..." }] }`
+
+    `/healthz` returns a flat `{ "status": ... }` JSON object directly for probe compatibility.
+
+    ### Authentication
+    - **Tenant users** authenticate with an RS256 Bearer access token (`UserBearerAuth`, audience `attendance-system:user`).
+    - **Platform operators** authenticate with a separate RS256 Bearer access token (`PlatformBearerAuth`, audience `attendance-system:platform`).
+    - Both token spaces check active Redis session membership (`sid`) on every protected request, so logout and session revocation invalidate access tokens immediately.
+
+servers:
+  - url: /api/v1
+    description: API v1 (configurable via API_BASE_URL)
+
+tags:
+  - name: System
+    description: Service health and infrastructure readiness probes.
+  - name: Auth
+    description: Tenant-user registration, email verification, login, tenant selection, token refresh, logout, and password recovery.
+  - name: Account & Sessions
+    description: Authenticated user profile and active Redis session management.
+  - name: Platform Auth
+    description: Global platform operator authentication and profile endpoints (protected by PLATFORM_IP_ALLOWLIST when configured).
+
+paths:
+  /healthz:
+    get:
+      tags: [System]
+      summary: Health check
+      description: Checks connectivity to PostgreSQL and Redis. Returns `200` when both are reachable or `503` when either dependency is down.
+      operationId: getHealthz
+      responses:
+        "200":
+          description: Database and Redis are reachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthOkResponse"
+              example:
+                status: ok
+        "503":
+          description: Database or Redis is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthUnhealthyResponse"
+              examples:
+                databaseDown:
+                  value:
+                    status: unhealthy
+                    database: down
+                redisDown:
+                  value:
+                    status: unhealthy
+                    redis: down
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      description: |
+        Creates a new user account, generates an email-verification token, and enqueues a verification email.
+        If `tenant_name` is provided, a new tenant and an `owner` membership are created atomically in the same transaction.
+        Rate limited by client IP.
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created and verification email queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/verify-email:
+    post:
+      tags: [Auth]
+      summary: Verify email address
+      description: Consumes a single-use email-verification token from the verification email and marks the user's email as verified. Rate limited by client IP.
+      operationId: verifyEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+      responses:
+        "200":
+          description: Email verified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: email verified
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/resend-verification:
+    post:
+      tags: [Auth]
+      summary: Resend email verification link
+      description: |
+        Issues a fresh email-verification token (invalidating any prior active verification token) and queues a new verification email.
+        Always returns a generic `200` response whether the email is unknown, already verified, or throttled by cooldown. Rate limited by client IP.
+      operationId: resendVerification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendVerificationRequest"
+      responses:
+        "200":
+          description: Generic acknowledgement returned regardless of whether an email was queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: if the account exists, a verification email has been sent
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in as a tenant user
+      description: |
+        Authenticates a verified, active user by email and password.
+        - If the user has one active tenant membership (or passes `tenant_id`), the returned tokens are scoped to that tenant (`tenant_selection_required: false`).
+        - If the user has multiple active memberships and omits `tenant_id`, unscoped tokens are returned along with `tenant_selection_required: true` and `tenants`; call `POST /auth/select-tenant` next.
+        - If the user has no memberships, unscoped tokens are returned so identity endpoints remain usable.
+
+        Rate limited by both client IP and IP + email hash.
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/select-tenant:
+    post:
+      tags: [Auth]
+      summary: Select an active tenant for the session
+      description: Exchanges an authenticated session (and optional `refresh_token`) for a tenant-scoped access token and refresh token. Both the tenant and the user's membership must be active.
+      operationId: selectTenant
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SelectTenantRequest"
+      responses:
+        "200":
+          description: Tenant-scoped tokens issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh user access and refresh tokens
+      description: |
+        Atomically rotates an opaque user refresh token in Redis and issues a new RS256 access token with the same session ID.
+        Reusing an already-rotated refresh token revokes the entire session family. Rate limited by client IP.
+      operationId: refreshUserToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Token pair rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out current session
+      description: Revokes the Redis session associated with `refresh_token` so neither the refresh token nor its access tokens can be used again. Idempotent for already-revoked tokens. Rate limited by client IP.
+      operationId: logoutUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogoutRequest"
+      responses:
+        "200":
+          description: Session revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: logged out
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/logout-all:
+    post:
+      tags: [Auth]
+      summary: Revoke all sessions for the authenticated user
+      description: Revokes every active Redis refresh session belonging to the authenticated user. Idempotent when no sessions remain.
+      operationId: logoutAllUserSessions
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: All sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: all sessions revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset email
+      description: |
+        Issues a single-use password reset token and queues a reset email when eligible.
+        Always returns a generic `200` response for unknown, inactive, or throttled accounts. Rate limited by client IP.
+      operationId: forgotPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+      responses:
+        "200":
+          description: Generic acknowledgement returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: if the account exists, a reset email has been sent
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password with a one-time token
+      description: Consumes a single-use reset token, updates the password (10–128 chars, rejecting common passwords), increments `auth_version`, and invalidates existing sessions. Rate limited by client IP.
+      operationId: resetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "200":
+          description: Password reset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: password reset
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Change password for the authenticated user
+      description: Verifies `current_password`, applies the password policy to `new_password` (10–128 chars), increments `auth_version`, and invalidates existing sessions.
+      operationId: changePassword
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Password changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: password changed
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /me:
+    get:
+      tags: [Account & Sessions]
+      summary: Get authenticated user profile
+      description: Returns the authenticated user's profile and active tenant memberships.
+      operationId: getMe
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Profile retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      tags: [Account & Sessions]
+      summary: Update authenticated user profile
+      description: Updates the authenticated user's first name, last name, and optional phone number.
+      operationId: updateMe
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeRequest"
+      responses:
+        "200":
+          description: Profile updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /me/sessions:
+    get:
+      tags: [Account & Sessions]
+      summary: List active sessions
+      description: "Lists all live Redis sessions for the authenticated user and marks the caller's current session (`current: true`)."
+      operationId: listSessions
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Active sessions retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSessionsEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /me/sessions/{sessionID}:
+    delete:
+      tags: [Account & Sessions]
+      summary: Revoke a specific session
+      description: Verifies that `sessionID` belongs to the authenticated user and revokes it from Redis.
+      operationId: revokeSession
+      security:
+        - UserBearerAuth: []
+      parameters:
+        - name: sessionID
+          in: path
+          required: true
+          description: Prefixed session ID (`ses-...`).
+          schema:
+            type: string
+            example: ses-01JABC1234567890XYZ
+      responses:
+        "200":
+          description: Session revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: session revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /platform/auth/login:
+    post:
+      tags: [Platform Auth]
+      summary: Log in as a platform operator
+      description: |
+        Authenticates a global platform operator and records an append-only platform audit event.
+        Protected by `PLATFORM_IP_ALLOWLIST` (if configured) and rate limited by IP and IP + email hash.
+      operationId: platformLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformLoginRequest"
+      responses:
+        "200":
+          description: Platform login succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformLoginEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /platform/auth/refresh:
+    post:
+      tags: [Platform Auth]
+      summary: Refresh platform operator tokens
+      description: Rotates a platform operator refresh token atomically in Redis. Protected by `PLATFORM_IP_ALLOWLIST` (if configured) and IP rate limiting.
+      operationId: platformRefresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Platform token pair rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformTokenEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /platform/auth/logout:
+    post:
+      tags: [Platform Auth]
+      summary: Log out current platform session
+      description: Revokes the platform Redis session associated with `refresh_token` and writes a platform audit log. Protected by `PLATFORM_IP_ALLOWLIST` (if configured) and IP rate limiting.
+      operationId: platformLogout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogoutRequest"
+      responses:
+        "200":
+          description: Platform session revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: logged out
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /platform/auth/me:
+    get:
+      tags: [Platform Auth]
+      summary: Get authenticated platform operator profile
+      description: Returns the authenticated platform operator's profile. Protected by `PLATFORM_IP_ALLOWLIST` (if configured) and `PlatformBearerAuth`.
+      operationId: platformMe
+      security:
+        - PlatformBearerAuth: []
+      responses:
+        "200":
+          description: Platform operator profile retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformMeEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /platform/auth/logout-all:
+    post:
+      tags: [Platform Auth]
+      summary: Revoke all platform operator sessions
+      description: Revokes all active Redis sessions for the authenticated platform operator and writes a platform audit log. Protected by `PLATFORM_IP_ALLOWLIST` (if configured) and `PlatformBearerAuth`.
+      operationId: platformLogoutAll
+      security:
+        - PlatformBearerAuth: []
+      responses:
+        "200":
+          description: All platform sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyEnvelope"
+              example:
+                success: true
+                message: all sessions revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    UserBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 access token issued by `/auth/login`, `/auth/select-tenant`, or `/auth/refresh` (audience `attendance-system:user`).
+    PlatformBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 access token issued by `/platform/auth/login` or `/platform/auth/refresh` (audience `attendance-system:platform`).
+
+  responses:
+    BadRequestValidation:
+      description: Request body failed JSON parsing or field validation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorResponse"
+    BadRequestOrValidation:
+      description: Invalid request body or domain rule error (for example invalid/expired token or password policy failure).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/ValidationErrorResponse"
+              - $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked credentials/session.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            message: invalid or expired access token
+    Forbidden:
+      description: Access denied (for example unverified email, inactive tenant/membership, or outside `PLATFORM_IP_ALLOWLIST`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            message: forbidden
+    NotFound:
+      description: Requested resource was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Resource conflict (for example email already registered or tenant already exists).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          description: Number of seconds to wait before retrying.
+          schema:
+            type: integer
+            example: 60
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            message: too many requests
+    ServiceUnavailable:
+      description: Downstream dependency (Redis or PostgreSQL) unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            success: false
+            message: service unavailable
+
+  schemas:
+    HealthOkResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+
+    HealthUnhealthyResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: unhealthy
+        database:
+          type: string
+          example: down
+        redis:
+          type: string
+          example: down
+
+    MessageOnlyEnvelope:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          example: email
+        message:
+          type: string
+          example: must be a valid email address
+
+    ValidationErrorResponse:
+      type: object
+      required: [success, message, error]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: invalid request body
+        error:
+          type: string
+          example: validation_error
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+    RegisterRequest:
+      type: object
+      required: [email, password, first_name, last_name]
+      properties:
+        email:
+          type: string
+          format: email
+          example: ada@example.com
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+          description: Must be 10–128 characters and not a common password.
+          example: correct-horse-battery-staple
+        first_name:
+          type: string
+          example: Ada
+        last_name:
+          type: string
+          example: Lovelace
+        phone_number:
+          type: string
+          example: "+15550100100"
+        tenant_name:
+          type: string
+          description: Optional workspace/organization name. When provided, creates a tenant and assigns the user as `owner`.
+          example: Acme Corp
+
+    RegisterResponse:
+      type: object
+      required: [user_id]
+      properties:
+        user_id:
+          type: string
+          example: usr-01JABC1234567890XYZ
+
+    RegisterEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: account created; verification email sent
+        data:
+          $ref: "#/components/schemas/RegisterResponse"
+
+    VerifyEmailRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          example: verification-token-from-email
+
+    ResendVerificationRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: ada@example.com
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: ada@example.com
+        password:
+          type: string
+          format: password
+          example: correct-horse-battery-staple
+        tenant_id:
+          type: string
+          format: uuid
+          description: Optional tenant UUID to scope the session immediately when the user belongs to multiple tenants.
+
+    SelectTenantRequest:
+      type: object
+      required: [tenant_id]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        refresh_token:
+          type: string
+          description: Optional unscoped refresh token to revoke when rotating into the tenant-scoped session.
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+
+    LogoutRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: ada@example.com
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+        new_password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+
+    UpdateMeRequest:
+      type: object
+      required: [first_name, last_name]
+      properties:
+        first_name:
+          type: string
+          example: Ada
+        last_name:
+          type: string
+          example: Lovelace
+        phone_number:
+          type: string
+          example: "+15550100100"
+
+    TokenResponse:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          format: int64
+          description: Access token lifetime in seconds.
+          example: 900
+        tenant_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          example: owner
+
+    TokenEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/TokenResponse"
+
+    TenantSummary:
+      type: object
+      required: [id, name, slug, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Acme Corp
+        slug:
+          type: string
+          example: acme-corp
+        role:
+          type: string
+          example: owner
+
+    LoginResponse:
+      type: object
+      required: [tenant_selection_required]
+      properties:
+        tokens:
+          $ref: "#/components/schemas/TokenResponse"
+        tenant_selection_required:
+          type: boolean
+        tenants:
+          type: array
+          items:
+            $ref: "#/components/schemas/TenantSummary"
+
+    LoginEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: login successful
+        data:
+          $ref: "#/components/schemas/LoginResponse"
+
+    UserResponse:
+      type: object
+      required: [id, email, first_name, last_name, is_email_verified, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          example: usr-01JABC1234567890XYZ
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        last_name:
+          type: string
+        phone_number:
+          type: string
+        is_email_verified:
+          type: boolean
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UserEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: profile updated
+        data:
+          $ref: "#/components/schemas/UserResponse"
+
+    MeResponse:
+      type: object
+      required: [user, tenants]
+      properties:
+        user:
+          $ref: "#/components/schemas/UserResponse"
+        tenants:
+          type: array
+          items:
+            $ref: "#/components/schemas/TenantSummary"
+
+    MeEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: profile retrieved
+        data:
+          $ref: "#/components/schemas/MeResponse"
+
+    SessionResponse:
+      type: object
+      required: [id, created_at, last_used_at, current]
+      properties:
+        id:
+          type: string
+          example: ses-01JABC1234567890XYZ
+        tenant_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        user_agent:
+          type: string
+        ip:
+          type: string
+        current:
+          type: boolean
+
+    ListSessionsResponse:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionResponse"
+
+    ListSessionsEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: sessions retrieved
+        data:
+          $ref: "#/components/schemas/ListSessionsResponse"
+
+    PlatformLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: admin@platform.example
+        password:
+          type: string
+          format: password
+
+    PlatformTokenResponse:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          format: int64
+          example: 600
+
+    PlatformTokenEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: token refreshed
+        data:
+          $ref: "#/components/schemas/PlatformTokenResponse"
+
+    PlatformUserResponse:
+      type: object
+      required: [id, email, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          example: plt-01JABC1234567890XYZ
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+          example: Platform Admin
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PlatformLoginResponse:
+      type: object
+      required: [tokens, user]
+      properties:
+        tokens:
+          $ref: "#/components/schemas/PlatformTokenResponse"
+        user:
+          $ref: "#/components/schemas/PlatformUserResponse"
+
+    PlatformLoginEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: login successful
+        data:
+          $ref: "#/components/schemas/PlatformLoginResponse"
+
+    PlatformMeResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/PlatformUserResponse"
+
+    PlatformMeEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: profile retrieved
+        data:
+          $ref: "#/components/schemas/PlatformMeResponse"

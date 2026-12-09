@@ -8,7 +8,10 @@ type Config struct {
 	Redis     RedisConfig
 	Server    ServerConfig
 	JWT       JWTConfig
+	Identity  IdentityConfig
+	Platform  PlatformConfig
 	Frontend  FrontendConfig
+	Email     EmailConfig
 	Worker    WorkerConfig
 	Telemetry TelemetryConfig
 	RateLimit RateLimitConfig

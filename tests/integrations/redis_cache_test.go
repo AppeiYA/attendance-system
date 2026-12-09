@@ -10,35 +10,24 @@ import (
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/config"
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/redis"
 	tenantctx "github.com/AppeiYA/attendance-system/internal/shared/tenant"
+	"github.com/AppeiYA/attendance-system/tests/testutil"
 	"github.com/google/uuid"
 )
 
-// newTestRedis connects to the TEST_REDIS_* server. DB 1 is reserved for
-// tests and is flushed before each test, so nothing touches production data.
+// newTestRedis starts an isolated Redis container for this integration test.
 func newTestRedis(t *testing.T) (*redis.Redis, config.RedisConfig) {
 	t.Helper()
 
-	cfg, err := config.LoadTestRedisConfig()
+	instance, err := testutil.SetupRedis(context.Background())
 	if err != nil {
-		t.Fatalf("load TEST_REDIS_* config: %v", err)
-	}
-	if cfg.DB != 1 {
-		t.Fatalf("integration tests require TEST_REDIS_DB=1, got %d", cfg.DB)
-	}
-
-	client, err := redis.Connect(*cfg)
-	if err != nil {
-		t.Fatalf("connect to test Redis: %v", err)
+		t.Fatalf("setup test Redis: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := client.Close(); err != nil {
+		if err := instance.Close(); err != nil {
 			t.Errorf("close test Redis: %v", err)
 		}
 	})
-	if err := client.Client().FlushDB(context.Background()).Err(); err != nil {
-		t.Fatalf("flush test Redis DB 1: %v", err)
-	}
-	return client, *cfg
+	return instance.Client, instance.Config
 }
 
 func TestIntegration_TenantCacheIsolatesTenants(t *testing.T) {

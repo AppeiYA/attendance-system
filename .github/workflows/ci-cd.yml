@@ -1,0 +1,84 @@
+name: Attendance System CI/CD
+
+on:
+    pull_request:
+        branches:
+            - master
+
+    push:
+        branches:
+            - master
+
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    packages: write
+
+env:
+    REGISTRY: ghcr.io
+    IMAGE_NAME: appeiya/attendance-system
+
+jobs:
+    test:
+        name: Run Go tests
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout Repository
+              uses: actions/checkout@v4
+
+            - name: Setup Go
+              uses: actions/setup-go@v5
+              with:
+                go-version-file: go.mod
+                cache: true
+
+            - name: Run tests
+              run: go test ./...
+
+    build-n-push:
+        name: Build and push to GHCR
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        needs: [test]
+        runs-on: ubuntu-latest
+
+        permissions:
+            contents: read
+            packages: write
+
+        steps:
+            - name: Checkout Repository
+              uses: actions/checkout@v4
+
+            - name: Login to ghcr
+              uses: docker/login-action@v3
+              with:
+                registry: ${{env.REGISTRY}}
+                username: ${{github.actor}}
+                password: ${{secrets.GITHUB_TOKEN}}
+
+            - name: Build and push docker image
+              uses: docker/build-push-action@v6
+              with:
+                context: .
+                file: ./dockerfile
+                push: true
+                build-args: |
+                    VERSION=${{github.sha}}
+                tags: |
+                    ${{env.REGISTRY}}/${{env.IMAGE_NAME}}:latest
+                    ${{env.REGISTRY}}/${{env.IMAGE_NAME}}:${{github.sha}}
+
+            - name: Build and push worker docker image
+              uses: docker/build-push-action@v6
+              with:
+                context: .
+                file: ./dockerfile
+                target: worker
+                push: true
+                build-args: |
+                    VERSION=${{github.sha}}
+                tags: |
+                    ${{env.REGISTRY}}/${{env.IMAGE_NAME}}-worker:latest
+                    ${{env.REGISTRY}}/${{env.IMAGE_NAME}}-worker:${{github.sha}}

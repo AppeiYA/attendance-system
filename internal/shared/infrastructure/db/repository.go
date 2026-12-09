@@ -37,9 +37,21 @@ func NewGlobalRepository(database *DB) GlobalRepository {
 	}
 }
 
-// Executor returns the pool for non-tenant queries. It never consults the
-// context: there is no tenant RLS setting to inherit.
-func (r GlobalRepository) Executor() Executor {
+// Executor returns the transaction attached to ctx when one is present, and
+// the pool otherwise. Global tables have no RLS setting to inherit, so unlike
+// the tenant Repository a pool fallback is always correct; joining the ambient
+// transaction is what makes multi-table global writes atomic.
+//
+// The context is variadic only so callers that intentionally run a global
+// query outside a request (health checks, test fixtures) can say so by passing
+// nothing. Normal application code must pass its context so it joins the
+// ambient transaction.
+func (r GlobalRepository) Executor(ctx ...context.Context) Executor {
+	if len(ctx) > 0 && ctx[0] != nil {
+		if tx, ok := executorFrom(ctx[0]); ok {
+			return tx
+		}
+	}
 	return r.pool
 }
 

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -33,7 +34,19 @@ func main() {
 		log.Fatalf("Failed to load database config: %v", err)
 	}
 
-	db, err := sqlx.Connect("postgres", dbConfig.ConnectionDSN())
+	dsn := dbConfig.ConnectionDSN()
+	if !*seed && *seedFile == "" {
+		appRole, err := config.LoadAppDBUser()
+		if err != nil {
+			log.Fatalf("Failed to load application database role: %v", err)
+		}
+		dsn, err = withAppRole(dsn, appRole)
+		if err != nil {
+			log.Fatalf("Failed to configure application database role: %v", err)
+		}
+	}
+
+	db, err := sqlx.Connect("postgres", dsn)
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
@@ -107,6 +120,17 @@ func main() {
 	default:
 		log.Fatal("No action specified. Use --up, --down, --seed, or --force <version>")
 	}
+}
+
+var roleNameRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+
+// withAppRole appends the configured runtime role as a PostgreSQL startup
+// option for every connection opened from this DSN.
+func withAppRole(dsn, role string) (string, error) {
+	if !roleNameRe.MatchString(role) {
+		return "", fmt.Errorf("invalid APP_DB_USER %q", role)
+	}
+	return dsn + " options='-c app.role=" + role + "'", nil
 }
 
 func runAllSeeds(db *sqlx.DB, dir string) {

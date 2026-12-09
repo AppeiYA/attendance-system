@@ -106,6 +106,8 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	emailConfig := LoadEmailConfig()
+
 	workerConfig, err := LoadWorkerConfig()
 	if err != nil {
 		return nil, err
@@ -116,6 +118,14 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	rateLimitConfig, err := LoadRateLimitConfig()
+	if err != nil {
+		return nil, err
+	}
+	identityConfig, err := LoadIdentityConfig()
+	if err != nil {
+		return nil, err
+	}
+	platformConfig, err := LoadPlatformConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +142,10 @@ func Load() (*Config, error) {
 		Redis:     *redisConfig,
 		Server:    *serverConfig,
 		JWT:       *jwtConfig,
+		Identity:  *identityConfig,
+		Platform:  *platformConfig,
 		Frontend:  *frontendConfig,
+		Email:     *emailConfig,
 		Worker:    *workerConfig,
 		Telemetry: *telemetryConfig,
 		RateLimit: *rateLimitConfig,

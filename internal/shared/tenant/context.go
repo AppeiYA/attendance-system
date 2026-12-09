@@ -1,8 +1,3 @@
-// Package tenant carries the tenant identity through a request context.
-//
-// It lives outside the db package so infrastructure that has nothing to do
-// with PostgreSQL (Redis caches, rate limiters) can attach and read the same
-// tenant identity without importing the database layer.
 package tenant
 
 import (

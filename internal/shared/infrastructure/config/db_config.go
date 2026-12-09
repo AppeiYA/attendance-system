@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"strings"
+
+	"github.com/joho/godotenv"
 )
 
 type DBConfig struct {
@@ -58,6 +60,7 @@ func (c AppDBConfig) ConnectionDSN() string {
 // LoadAppDBConfig reads the app-role DSN. The app role must have no table
 // ownership and no BYPASSRLS so PostgreSQL RLS actually isolates tenants.
 func LoadAppDBConfig() (*AppDBConfig, error) {
+	_ = godotenv.Load()
 	user, err := requireEnv("APP_DB_USER")
 	if err != nil {
 		return nil, err
@@ -104,7 +107,17 @@ func LoadAppDBConfig() (*AppDBConfig, error) {
 	}, nil
 }
 
+func LoadAppDBUser() (string, error) {
+	_ = godotenv.Load()
+	user, err := requireEnv("APP_DB_USER")
+	if err != nil {
+		return "", err
+	}
+	return user, nil
+}
+
 func LoadDBConfig() (*DBConfig, error) {
+	_ = godotenv.Load()
 	dbHost, err := requireEnv("DB_HOST")
 	if err != nil {
 		return nil, err
@@ -160,6 +173,7 @@ func LoadDBConfig() (*DBConfig, error) {
 }
 
 func LoadTestDBConfig() (*DBConfig, error) {
+	_ = godotenv.Load()
 	dbHost, err := requireEnv("TEST_DB_HOST")
 	if err != nil {
 		return nil, err
