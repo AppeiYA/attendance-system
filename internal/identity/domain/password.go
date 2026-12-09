@@ -2,23 +2,26 @@ package domain
 
 import (
 	"strings"
+	"unicode"
 
 	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 )
 
 const (
-	// MinPasswordLength and MaxPasswordLength are the only length rules. The
-	// policy deliberately has no composition rules: length and a common
-	// password denylist protect better than forced symbols.
 	MinPasswordLength = 10
 	MaxPasswordLength = 128
+
+	passwordSpecialCharacters = "@$!%*?&"
 )
 
 var (
-	ErrPasswordRequired  = customerrors.NewBadRequestError("password is required")
-	ErrPasswordTooShort  = customerrors.NewBadRequestError("password must be at least 10 characters long")
-	ErrPasswordTooLong   = customerrors.NewBadRequestError("password must be at most 128 characters long")
-	ErrPasswordTooCommon = customerrors.NewBadRequestError("password is too common; choose a less predictable password")
+	ErrPasswordRequired    = customerrors.NewBadRequestError("password is required")
+	ErrPasswordTooShort    = customerrors.NewBadRequestError("password must be at least 10 characters long")
+	ErrPasswordTooLong     = customerrors.NewBadRequestError("password must be at most 128 characters long")
+	ErrPasswordTooCommon   = customerrors.NewBadRequestError("password is too common; choose a less predictable password")
+	ErrPasswordComposition = customerrors.NewBadRequestError(
+		"password must contain an uppercase letter, a lowercase letter, a number and a special character (@$!%*?&)",
+	)
 )
 
 // commonPasswords is a small, deliberately curated denylist. It is checked
@@ -92,6 +95,23 @@ func ValidatePassword(password string) error {
 	normalized := strings.ToLower(strings.TrimSpace(password))
 	if _, ok := commonPasswords[normalized]; ok {
 		return ErrPasswordTooCommon
+	}
+
+	var hasLower, hasUpper, hasDigit, hasSpecial bool
+	for _, character := range password {
+		switch {
+		case unicode.IsLower(character):
+			hasLower = true
+		case unicode.IsUpper(character):
+			hasUpper = true
+		case unicode.IsDigit(character):
+			hasDigit = true
+		case strings.ContainsRune(passwordSpecialCharacters, character):
+			hasSpecial = true
+		}
+	}
+	if !hasLower || !hasUpper || !hasDigit || !hasSpecial {
+		return ErrPasswordComposition
 	}
 
 	return nil

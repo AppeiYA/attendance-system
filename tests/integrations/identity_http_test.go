@@ -358,8 +358,8 @@ func TestIntegration_IdentityHTTPLifecycle(t *testing.T) {
 
 	const (
 		email       = "grace@example.com"
-		password    = "correct horse battery staple"
-		newPassword = "another strong passphrase"
+		password    = "CorrectHorse1!"
+		newPassword = "AnotherStrong2@"
 	)
 
 	status, body := env.do("POST", identityBaseURL+"/auth/register", "", map[string]any{
@@ -537,7 +537,7 @@ func TestIntegration_IdentityTenantSelection(t *testing.T) {
 
 	const (
 		email    = "multi@example.com"
-		password = "correct horse battery staple"
+		password = "CorrectHorse1!"
 	)
 	userID := env.registerVerifiedUser(t, email, password, "Alpha")
 
