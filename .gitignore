@@ -1,3 +1,4 @@
 .env
 docs/identity.md
+docs/*.pdf
 FINAL_AUDIT_REPORT.md

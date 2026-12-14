@@ -5,11 +5,13 @@ package shareddomain
 // aggregates to share an identifier space by accident.
 const (
 	UserIDPrefix               = "usr"
-	TenantIDPrefix             = "ten"
+	// TenantIDPrefix             = "ten"
 	MembershipIDPrefix         = "mem"
 	RefreshSessionIDPrefix     = "ses"
 	VerificationTokenIDPrefix  = "evt"
 	PasswordResetTokenIDPrefix = "prt"
 	PlatformUserIDPrefix       = "pfu"
 	PlatformAuditIDPrefix      = "pal"
+	OrganizationBranchIDPrefix       = "obr"
+	OrganizationDepartmentIDPrefix     = "ode"
 )

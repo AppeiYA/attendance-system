@@ -28,6 +28,7 @@ type Config struct {
 	PasswordResetTokenTTL        time.Duration
 	PasswordResetRequestCooldown time.Duration
 	PasswordResetMaxPerHour      int
+	MaxActiveSessions            int
 	CleanupRetention             time.Duration
 }
 
@@ -57,6 +58,9 @@ type deps struct {
 func newDeps(cfg Config, dependencies Dependencies) (*deps, error) {
 	if cfg.PasswordResetMaxPerHour <= 0 {
 		cfg.PasswordResetMaxPerHour = 5
+	}
+	if cfg.MaxActiveSessions <= 0 {
+		cfg.MaxActiveSessions = 5
 	}
 	if cfg.CleanupRetention <= 0 {
 		cfg.CleanupRetention = 7 * 24 * time.Hour
@@ -150,7 +154,7 @@ func (d *deps) issueUserTokens(
 		return nil, err
 	}
 
-	if err := d.Sessions.Create(ctx, identityout.CreateRefreshSession{
+	created, err := d.Sessions.Create(ctx, identityout.CreateRefreshSession{
 		SessionID:   sessionID,
 		UserID:      user.ID(),
 		TenantID:    tenantID,
@@ -158,8 +162,15 @@ func (d *deps) issueUserTokens(
 		UserAgent:   userAgent,
 		IP:          ip,
 		AuthVersion: user.AuthVersion(),
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
+	}
+	if created != nil && created.EvictedCount > 0 {
+		// TODO(session-eviction-notification): notify the user that older
+		// sessions were signed out automatically because MAX_ACTIVE_SESSIONS
+		// was reached. Include created.Evicted (device/IP/last-used) in the
+		// message once the notification pipeline exists.
 	}
 
 	response := &identityin.TokenResponse{

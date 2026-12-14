@@ -103,7 +103,7 @@ func (d *deps) issuePlatformTokens(
 		return nil, err
 	}
 
-	if err := d.Sessions.Create(ctx, platformout.CreateRefreshSession{
+	if _, err := d.Sessions.Create(ctx, platformout.CreateRefreshSession{
 		SessionID: sessionID,
 		UserID:    user.ID(),
 		TenantID:  uuid.Nil,

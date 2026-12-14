@@ -17,9 +17,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AppeiYA/attendance-system/internal/app"
+	identityworkeradapter "github.com/AppeiYA/attendance-system/internal/identity/adapters/out/worker"
 	identityout "github.com/AppeiYA/attendance-system/internal/identity/ports/out"
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/config"
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/logger"
+	taskworker "github.com/AppeiYA/attendance-system/internal/worker"
 	"github.com/AppeiYA/attendance-system/tests/testutil"
 )
 
@@ -193,21 +195,37 @@ func newTestEnvironment(
 		verificationReady:  make(chan struct{}, 100),
 		passwordResetReady: make(chan struct{}, 100),
 	}
-	application, err := app.New(
-		context.Background(),
-		cfg,
-		logger.New(logger.Options{
-			Level:  config.LogLevelError,
-			Format: config.LogFormatText,
-		}),
-		app.Options{EmailSender: emails, StartEmailWorker: true},
-	)
+	testLogger := logger.New(logger.Options{
+		Level:  config.LogLevelError,
+		Format: config.LogFormatText,
+	})
+	application, err := app.New(context.Background(), cfg, testLogger)
 	if err != nil {
 		t.Fatalf("build application: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := application.Close(); err != nil {
 			t.Errorf("close application: %v", err)
+		}
+	})
+
+	emailHandler, err := identityworkeradapter.NewEmailHandler(emails, testLogger)
+	if err != nil {
+		t.Fatalf("build test email handler: %v", err)
+	}
+	backgroundWorker, err := taskworker.New(cfg, testLogger, taskworker.Options{
+		Registrars: []taskworker.Registrar{emailHandler},
+	})
+	if err != nil {
+		t.Fatalf("build test worker: %v", err)
+	}
+	if err := backgroundWorker.Start(); err != nil {
+		_ = backgroundWorker.Close()
+		t.Fatalf("start test worker: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := backgroundWorker.Close(); err != nil {
+			t.Errorf("close test worker: %v", err)
 		}
 	})
 

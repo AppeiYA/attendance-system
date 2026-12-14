@@ -6,7 +6,7 @@ info:
     Multi-tenant attendance system HTTP API.
 
     ### Response Envelope
-    All `/auth`, `/me`, and `/platform` endpoints wrap responses in a standard envelope:
+    All `/auth`, `/me`, `/branches`, `/departments`, and `/platform` endpoints wrap responses in a standard envelope:
     - Success: `{ "success": true, "message": "...", "data": ... }` (`data` is omitted when empty).
     - Error: `{ "success": false, "message": "..." }`
     - Validation error (`400`): `{ "success": false, "message": "invalid request body", "error": "validation_error", "details": [{ "field": "...", "message": "..." }] }`
@@ -29,6 +29,10 @@ tags:
     description: Tenant-user registration, email verification, login, tenant selection, token refresh, logout, and password recovery.
   - name: Account & Sessions
     description: Authenticated user profile and active Redis session management.
+  - name: Branches
+    description: Tenant-scoped branch management.
+  - name: Departments
+    description: Tenant-scoped department management.
   - name: Platform Auth
     description: Global platform operator authentication and profile endpoints (protected by PLATFORM_IP_ALLOWLIST when configured).
 
@@ -398,6 +402,350 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /branches:
+    post:
+      tags: [Branches]
+      summary: Create a branch
+      description: Creates a branch in the authenticated user's active tenant. Branch names are unique within each tenant.
+      operationId: createBranch
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBranchRequest"
+      responses:
+        "201":
+          description: Branch created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags: [Branches]
+      summary: List branches
+      description: Lists branches belonging to the authenticated user's active tenant. `limit` defaults to 100 and is capped at 100.
+      operationId: listBranches
+      security:
+        - UserBearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Branch page retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchListEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /branches/{branchID}:
+    parameters:
+      - in: path
+        name: branchID
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Branches]
+      summary: Get a branch
+      operationId: getBranch
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Branch retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Branches]
+      summary: Update a branch
+      operationId: updateBranch
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBranchRequest"
+      responses:
+        "200":
+          description: Branch updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /branches/{branchID}/activate:
+    parameters:
+      - in: path
+        name: branchID
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [Branches]
+      summary: Activate a branch
+      operationId: activateBranch
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Branch activated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /branches/{branchID}/deactivate:
+    parameters:
+      - in: path
+        name: branchID
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [Branches]
+      summary: Deactivate a branch
+      operationId: deactivateBranch
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Branch deactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /departments:
+    post:
+      tags: [Departments]
+      summary: Create a department
+      description: Creates a department in the authenticated user's active tenant. Department names are unique within each tenant.
+      operationId: createDepartment
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDepartmentRequest"
+      responses:
+        "201":
+          description: Department created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags: [Departments]
+      summary: List departments
+      description: Lists departments belonging to the authenticated user's active tenant. `limit` defaults to 100 and is capped at 100.
+      operationId: listDepartments
+      security:
+        - UserBearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Department page retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentListEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /departments/{departmentID}:
+    parameters:
+      - in: path
+        name: departmentID
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Departments]
+      summary: Get a department
+      operationId: getDepartment
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Department retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Departments]
+      summary: Update a department
+      operationId: updateDepartment
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDepartmentRequest"
+      responses:
+        "200":
+          description: Department updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /departments/{departmentID}/activate:
+    parameters:
+      - in: path
+        name: departmentID
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [Departments]
+      summary: Activate a department
+      operationId: activateDepartment
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Department activated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /departments/{departmentID}/deactivate:
+    parameters:
+      - in: path
+        name: departmentID
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [Departments]
+      summary: Deactivate a department
+      operationId: deactivateDepartment
+      security:
+        - UserBearerAuth: []
+      responses:
+        "200":
+          description: Department deactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /me:
     get:
       tags: [Account & Sessions]
@@ -448,7 +796,7 @@ paths:
     get:
       tags: [Account & Sessions]
       summary: List active sessions
-      description: "Lists all live Redis sessions for the authenticated user and marks the caller's current session (`current: true`)."
+      description: "Lists live Redis sessions for the authenticated user, up to `MAX_ACTIVE_SESSIONS` (default 5), and marks the caller's current session (`current: true`). The endpoint is not paginated."
       operationId: listSessions
       security:
         - UserBearerAuth: []
@@ -949,6 +1297,188 @@ components:
         phone_number:
           type: string
           example: "+15550100100"
+
+    CreateBranchRequest:
+      type: object
+      required: [name, city, state, country_code, address_line1, latitude, longitude, geofence_radius, timezone]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        city:
+          type: string
+        state:
+          type: string
+        country_code:
+          type: string
+          minLength: 2
+          maxLength: 2
+          example: NG
+        address_line1:
+          type: string
+        address_line2:
+          type: string
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        geofence_radius:
+          type: integer
+          minimum: 1
+        timezone:
+          type: string
+          example: Africa/Lagos
+
+    UpdateBranchRequest:
+      allOf:
+        - $ref: "#/components/schemas/CreateBranchRequest"
+        - type: object
+          required: [is_active]
+          properties:
+            is_active:
+              type: boolean
+
+    BranchResponse:
+      type: object
+      required: [id, tenant_id, name, city, state, country_code, country_name, address_line1, latitude, longitude, geofence_radius, timezone, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        country_code:
+          type: string
+        country_name:
+          type: string
+        address_line1:
+          type: string
+        address_line2:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        geofence_radius:
+          type: integer
+        timezone:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    BranchEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/BranchResponse"
+
+    BranchListEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          required: [branches, total]
+          properties:
+            branches:
+              type: array
+              items:
+                $ref: "#/components/schemas/BranchResponse"
+            total:
+              type: integer
+
+    CreateDepartmentRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+
+    UpdateDepartmentRequest:
+      type: object
+      required: [name, is_active]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        is_active:
+          type: boolean
+
+    DepartmentResponse:
+      type: object
+      required: [id, tenant_id, name, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    DepartmentEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/DepartmentResponse"
+
+    DepartmentListEnvelope:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          required: [departments, total]
+          properties:
+            departments:
+              type: array
+              items:
+                $ref: "#/components/schemas/DepartmentResponse"
+            total:
+              type: integer
 
     TokenResponse:
       type: object

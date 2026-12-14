@@ -21,6 +21,9 @@ func (u *listSessionsUsecase) Execute(
 	if err != nil {
 		return nil, err
 	}
+	if u.d.cfg.MaxActiveSessions > 0 && len(sessions) > u.d.cfg.MaxActiveSessions {
+		sessions = sessions[:u.d.cfg.MaxActiveSessions]
+	}
 
 	response := make([]identityin.SessionResponse, 0, len(sessions))
 	for _, session := range sessions {
