@@ -79,6 +79,7 @@ func branchResponse(branch *branchdomain.Branch) *organizationin.BranchResponse 
 		Latitude:       branch.Location().Latitude(),
 		Longitude:      branch.Location().Longitude(),
 		GeofenceRadius: branch.Location().GeofenceRadius(),
+		GeofenceMode:   branch.GeofenceMode().String(),
 		Timezone:       branch.Timezone().Value(),
 		IsActive:       branch.IsActive(),
 		CreatedAt:      branch.CreatedAt(),

@@ -19,6 +19,7 @@ type CreateBranchRequest struct {
 	Latitude       float64
 	Longitude      float64
 	GeofenceRadius int
+	GeofenceMode   string
 	Timezone       string
 }
 
@@ -32,6 +33,7 @@ type UpdateBranchRequest struct {
 	Latitude       float64
 	Longitude      float64
 	GeofenceRadius int
+	GeofenceMode   string
 	Timezone       string
 	IsActive       bool
 }
@@ -49,6 +51,7 @@ type BranchResponse struct {
 	Latitude       float64   `json:"latitude"`
 	Longitude      float64   `json:"longitude"`
 	GeofenceRadius int       `json:"geofence_radius"`
+	GeofenceMode   string    `json:"geofence_mode"`
 	Timezone       string    `json:"timezone"`
 	IsActive       bool      `json:"is_active"`
 	CreatedAt      time.Time `json:"created_at"`

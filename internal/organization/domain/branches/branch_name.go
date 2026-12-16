@@ -4,7 +4,7 @@ import customerrors "github.com/AppeiYA/attendance-system/internal/shared/infras
 
 var (
 	ErrInvalidBranchName = customerrors.NewBadRequestError("Invalid branch name")
-	ErrBranchNameTooLong  = customerrors.NewBadRequestError("Branch name is too long (max 200 characters)")
+	ErrBranchNameTooLong = customerrors.NewBadRequestError("Branch name is too long (max 200 characters)")
 )
 
 type BranchName struct {

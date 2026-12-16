@@ -4,7 +4,7 @@ import customerrors "github.com/AppeiYA/attendance-system/internal/shared/infras
 
 var (
 	ErrInvalidBranchAddress = customerrors.NewBadRequestError("Invalid branch address")
-	ErrBranchAddressTooLong     = customerrors.NewBadRequestError("Branch address is too long")
+	ErrBranchAddressTooLong = customerrors.NewBadRequestError("Branch address is too long")
 )
 
 type BranchAddress struct {

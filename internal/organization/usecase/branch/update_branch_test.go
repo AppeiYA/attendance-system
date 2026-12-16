@@ -28,10 +28,12 @@ func TestUpdateBranchSuccess(t *testing.T) {
 		return nil, organizationout.ErrBranchNotFound
 	}
 
+	req := validUpdateRequest("New Name", false)
+	req.GeofenceMode = string(branchdomain.GeofenceModeFlexible)
 	response, err := portIn.UpdateBranch.Execute(
 		testContext(),
 		testBranchID,
-		validUpdateRequest("New Name", false),
+		req,
 	)
 	if err != nil {
 		t.Fatalf("UpdateBranch.Execute() unexpected error = %v", err)
@@ -42,6 +44,9 @@ func TestUpdateBranchSuccess(t *testing.T) {
 	}
 	if response.City != "Lagos" || response.CountryCode != "NG" {
 		t.Errorf("City/Country = %q/%q", response.City, response.CountryCode)
+	}
+	if response.GeofenceMode != string(branchdomain.GeofenceModeFlexible) {
+		t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, branchdomain.GeofenceModeFlexible)
 	}
 	if response.IsActive {
 		t.Error("IsActive = true, want false")
@@ -60,6 +65,53 @@ func TestUpdateBranchSuccess(t *testing.T) {
 	}
 	if repo.updated[0].Name().Value() != "New Name" || repo.updated[0].IsActive() {
 		t.Error("updated branch does not match the request")
+	}
+	if repo.updated[0].GeofenceMode() != branchdomain.GeofenceModeFlexible {
+		t.Errorf("updated GeofenceMode = %q, want %q", repo.updated[0].GeofenceMode(), branchdomain.GeofenceModeFlexible)
+	}
+}
+
+func TestUpdateBranchPreservesGeofenceModeWhenOmitted(t *testing.T) {
+	t.Parallel()
+
+	portIn, repo, _, _ := newTestPort(t)
+	base := branchFixture(t, "Lagos Headquarters", true)
+	existing, err := branchdomain.ReconstituteBranch(
+		base.ID(),
+		base.TenantID(),
+		base.Name().Value(),
+		base.City().Value(),
+		base.State().Value(),
+		base.Country().Code(),
+		base.Address().Line1(),
+		base.Address().Line2(),
+		base.Location().Latitude(),
+		base.Location().Longitude(),
+		base.Location().GeofenceRadius(),
+		string(branchdomain.GeofenceModeFlexible),
+		base.Timezone().Value(),
+		base.IsActive(),
+		base.CreatedAt(),
+		base.UpdatedAt(),
+	)
+	if err != nil {
+		t.Fatalf("ReconstituteBranch: %v", err)
+	}
+	repo.getByIDFn = func(context.Context, string) (*branchdomain.Branch, error) {
+		return existing, nil
+	}
+
+	req := validUpdateRequest("Lagos Headquarters", true)
+	req.GeofenceMode = ""
+	response, err := portIn.UpdateBranch.Execute(testContext(), testBranchID, req)
+	if err != nil {
+		t.Fatalf("UpdateBranch.Execute() unexpected error = %v", err)
+	}
+	if response.GeofenceMode != string(branchdomain.GeofenceModeFlexible) {
+		t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, branchdomain.GeofenceModeFlexible)
+	}
+	if repo.updated[0].GeofenceMode() != branchdomain.GeofenceModeFlexible {
+		t.Errorf("updated GeofenceMode = %q, want %q", repo.updated[0].GeofenceMode(), branchdomain.GeofenceModeFlexible)
 	}
 }
 
@@ -207,6 +259,11 @@ func TestUpdateBranchValidation(t *testing.T) {
 			name:    "invalid location",
 			mutate:  func(r *organizationin.UpdateBranchRequest) { r.Latitude = 90.01 },
 			wantErr: shareddomain.ErrInvalidLocation,
+		},
+		{
+			name:    "invalid geofence mode",
+			mutate:  func(r *organizationin.UpdateBranchRequest) { r.GeofenceMode = "INVALID" },
+			wantErr: branchdomain.ErrInvalidGeofenceMode,
 		},
 		{
 			name:    "invalid timezone",

@@ -64,6 +64,13 @@ func (u *createBranchUsecase) Execute(
 		if err != nil {
 			return err
 		}
+		geofenceMode := branchdomain.GeofenceModeStrict
+		if req.GeofenceMode != "" {
+			geofenceMode, err = branchdomain.ParseGeofenceMode(req.GeofenceMode)
+			if err != nil {
+				return err
+			}
+		}
 		timezone, err := shareddomain.NewTimezone(req.Timezone)
 		if err != nil {
 			return err
@@ -78,6 +85,7 @@ func (u *createBranchUsecase) Execute(
 			country,
 			address,
 			location,
+			geofenceMode,
 			timezone,
 			true,
 		)

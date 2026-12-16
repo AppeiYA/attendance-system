@@ -21,6 +21,7 @@ const (
 	testLatitude       = 6.4550575
 	testLongitude      = 3.3845612
 	testGeofenceRadius = 100
+	testGeofenceMode   = GeofenceModeStrict
 	testTimezone       = "Africa/Lagos"
 )
 
@@ -196,16 +197,17 @@ func TestNewBranchState(t *testing.T) {
 }
 
 type branchArgs struct {
-	id       string
-	tenantID string
-	name     string
-	city     *BranchCity
-	state    *BranchState
-	country  *shareddomain.Country
-	address  *BranchAddress
-	location *shareddomain.Location
-	timezone *shareddomain.Timezone
-	isActive bool
+	id           string
+	tenantID     string
+	name         string
+	city         *BranchCity
+	state        *BranchState
+	country      *shareddomain.Country
+	address      *BranchAddress
+	location     *shareddomain.Location
+	geofenceMode GeofenceMode
+	timezone     *shareddomain.Timezone
+	isActive     bool
 }
 
 func (a branchArgs) newBranch() (*Branch, error) {
@@ -218,6 +220,7 @@ func (a branchArgs) newBranch() (*Branch, error) {
 		a.country,
 		a.address,
 		a.location,
+		a.geofenceMode,
 		a.timezone,
 		a.isActive,
 	)
@@ -252,16 +255,17 @@ func validBranchArgs(t *testing.T) branchArgs {
 	}
 
 	return branchArgs{
-		id:       testBranchID,
-		tenantID: testTenantID,
-		name:     testBranchName,
-		city:     city,
-		state:    state,
-		country:  country,
-		address:  address,
-		location: location,
-		timezone: timezone,
-		isActive: true,
+		id:           testBranchID,
+		tenantID:     testTenantID,
+		name:         testBranchName,
+		city:         city,
+		state:        state,
+		country:      country,
+		address:      address,
+		location:     location,
+		geofenceMode: testGeofenceMode,
+		timezone:     timezone,
+		isActive:     true,
 	}
 }
 
@@ -298,6 +302,9 @@ func TestNewBranch(t *testing.T) {
 	}
 	if !branch.Location().Equals(args.location) {
 		t.Errorf("Location() = %v, want %v", branch.Location(), args.location)
+	}
+	if branch.GeofenceMode() != args.geofenceMode {
+		t.Errorf("GeofenceMode() = %q, want %q", branch.GeofenceMode(), args.geofenceMode)
 	}
 	if !branch.Timezone().Equals(args.timezone) {
 		t.Errorf("Timezone() = %q, want %q", branch.Timezone().Value(), args.timezone.Value())
@@ -394,6 +401,16 @@ func TestNewBranchValidation(t *testing.T) {
 			wantErr: shareddomain.ErrInvalidLocation,
 		},
 		{
+			name:    "empty geofence mode",
+			mutate:  func(a *branchArgs) { a.geofenceMode = "" },
+			wantErr: ErrInvalidGeofenceMode,
+		},
+		{
+			name:    "invalid geofence mode",
+			mutate:  func(a *branchArgs) { a.geofenceMode = GeofenceMode("INVALID") },
+			wantErr: ErrInvalidGeofenceMode,
+		},
+		{
 			name:    "nil timezone",
 			mutate:  func(a *branchArgs) { a.timezone = nil },
 			wantErr: shareddomain.ErrInvalidTimezone,
@@ -437,6 +454,7 @@ func TestReconstituteBranch(t *testing.T) {
 		testLatitude,
 		testLongitude,
 		testGeofenceRadius,
+		string(GeofenceModeFlexible),
 		testTimezone,
 		false,
 		createdAt,
@@ -473,6 +491,9 @@ func TestReconstituteBranch(t *testing.T) {
 		t.Errorf("Location() = %v, want latitude %v, longitude %v, radius %v",
 			branch.Location(), testLatitude, testLongitude, testGeofenceRadius)
 	}
+	if branch.GeofenceMode() != GeofenceModeFlexible {
+		t.Errorf("GeofenceMode() = %q, want %q", branch.GeofenceMode(), GeofenceModeFlexible)
+	}
 	if branch.Timezone().Value() != testTimezone {
 		t.Errorf("Timezone() = %q, want %q", branch.Timezone().Value(), testTimezone)
 	}
@@ -504,6 +525,7 @@ func TestReconstituteBranchValidation(t *testing.T) {
 			testLatitude,
 			testLongitude,
 			testGeofenceRadius,
+			string(testGeofenceMode),
 			testTimezone,
 			true,
 			createdAt,
@@ -527,7 +549,9 @@ func TestReconstituteBranchValidation(t *testing.T) {
 		{name: "invalid latitude", mutate: func(a []any) { a[8] = 90.01 }, wantErr: shareddomain.ErrInvalidLocation},
 		{name: "invalid longitude", mutate: func(a []any) { a[9] = -180.01 }, wantErr: shareddomain.ErrInvalidLocation},
 		{name: "zero geofence radius", mutate: func(a []any) { a[10] = 0 }, wantErr: shareddomain.ErrInvalidLocation},
-		{name: "invalid timezone", mutate: func(a []any) { a[11] = "Mars/Olympus_Mons" }, wantErr: shareddomain.ErrInvalidTimezone},
+		{name: "empty geofence mode", mutate: func(a []any) { a[11] = "" }, wantErr: ErrInvalidGeofenceMode},
+		{name: "invalid geofence mode", mutate: func(a []any) { a[11] = "strict" }, wantErr: ErrInvalidGeofenceMode},
+		{name: "invalid timezone", mutate: func(a []any) { a[12] = "Mars/Olympus_Mons" }, wantErr: shareddomain.ErrInvalidTimezone},
 	}
 
 	for _, tt := range tests {
@@ -548,15 +572,58 @@ func TestReconstituteBranchValidation(t *testing.T) {
 				args[9].(float64),
 				args[10].(int),
 				args[11].(string),
-				args[12].(bool),
-				args[13].(time.Time),
+				args[12].(string),
+				args[13].(bool),
 				args[14].(time.Time),
+				args[15].(time.Time),
 			)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ReconstituteBranch() error = %v, want %v", err, tt.wantErr)
 			}
 			if branch != nil {
 				t.Fatalf("ReconstituteBranch() = %v, want nil", branch)
+			}
+		})
+	}
+}
+
+func TestGeofenceMode(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    GeofenceMode
+		wantErr error
+	}{
+		{name: "strict", input: "STRICT", want: GeofenceModeStrict},
+		{name: "flexible", input: "FLEXIBLE", want: GeofenceModeFlexible},
+		{name: "empty", input: "", wantErr: ErrInvalidGeofenceMode},
+		{name: "lowercase", input: "strict", wantErr: ErrInvalidGeofenceMode},
+		{name: "unknown", input: "NONE", wantErr: ErrInvalidGeofenceMode},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseGeofenceMode(tt.input)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("ParseGeofenceMode(%q) error = %v, want %v", tt.input, err, tt.wantErr)
+				}
+				if got != "" {
+					t.Fatalf("ParseGeofenceMode(%q) = %q, want empty", tt.input, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseGeofenceMode(%q) unexpected error = %v", tt.input, err)
+			}
+			if got != tt.want {
+				t.Errorf("ParseGeofenceMode(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+			if !got.IsValid() {
+				t.Errorf("%q.IsValid() = false, want true", got)
+			}
+			if got.String() != tt.input {
+				t.Errorf("%q.String() = %q, want %q", got, got.String(), tt.input)
 			}
 		})
 	}

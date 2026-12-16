@@ -26,11 +26,17 @@ func TestDeactivateBranch(t *testing.T) {
 	if response.IsActive {
 		t.Error("IsActive = true, want false")
 	}
+	if response.GeofenceMode != string(branchdomain.GeofenceModeStrict) {
+		t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, branchdomain.GeofenceModeStrict)
+	}
 	if len(repo.updated) != 1 {
 		t.Fatalf("updated branches = %d, want 1", len(repo.updated))
 	}
 	if repo.updated[0].IsActive() {
 		t.Error("persisted branch must be inactive")
+	}
+	if repo.updated[0].GeofenceMode() != branchdomain.GeofenceModeStrict {
+		t.Errorf("persisted GeofenceMode = %q, want %q", repo.updated[0].GeofenceMode(), branchdomain.GeofenceModeStrict)
 	}
 	if !repo.updated[0].UpdatedAt().After(repo.updated[0].CreatedAt()) {
 		t.Error("UpdatedAt must be after CreatedAt")

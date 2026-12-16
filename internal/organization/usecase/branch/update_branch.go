@@ -42,6 +42,11 @@ func (u *updateBranchUsecase) Execute(
 			}
 		}
 
+		geofenceMode := existing.GeofenceMode().String()
+		if req.GeofenceMode != "" {
+			geofenceMode = req.GeofenceMode
+		}
+
 		updated, err = branchdomain.ReconstituteBranch(
 			existing.ID(),
 			existing.TenantID(),
@@ -54,6 +59,7 @@ func (u *updateBranchUsecase) Execute(
 			req.Latitude,
 			req.Longitude,
 			req.GeofenceRadius,
+			geofenceMode,
 			req.Timezone,
 			req.IsActive,
 			existing.CreatedAt(),

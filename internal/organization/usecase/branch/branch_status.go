@@ -68,6 +68,7 @@ func (d *deps) setBranchActive(
 			existing.Location().Latitude(),
 			existing.Location().Longitude(),
 			existing.Location().GeofenceRadius(),
+			existing.GeofenceMode().String(),
 			existing.Timezone().Value(),
 			active,
 			existing.CreatedAt(),

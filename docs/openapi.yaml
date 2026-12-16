@@ -1329,6 +1329,10 @@ components:
         geofence_radius:
           type: integer
           minimum: 1
+        geofence_mode:
+          type: string
+          enum: [STRICT, FLEXIBLE]
+          default: STRICT
         timezone:
           type: string
           example: Africa/Lagos
@@ -1344,7 +1348,7 @@ components:
 
     BranchResponse:
       type: object
-      required: [id, tenant_id, name, city, state, country_code, country_name, address_line1, latitude, longitude, geofence_radius, timezone, is_active, created_at, updated_at]
+      required: [id, tenant_id, name, city, state, country_code, country_name, address_line1, latitude, longitude, geofence_radius, geofence_mode, timezone, is_active, created_at, updated_at]
       properties:
         id:
           type: string
@@ -1371,6 +1375,9 @@ components:
           type: number
         geofence_radius:
           type: integer
+        geofence_mode:
+          type: string
+          enum: [STRICT, FLEXIBLE]
         timezone:
           type: string
         is_active:

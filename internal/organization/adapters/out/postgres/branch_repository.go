@@ -15,7 +15,7 @@ import (
 
 const branchColumns = `id, tenant_id, name, city, state, country_code,
 	address_line1, address_line2, latitude, longitude, geofence_radius,
-	timezone, is_active, created_at, updated_at`
+	geofence_mode, timezone, is_active, created_at, updated_at`
 
 type BranchRepository struct {
 	repository appdb.Repository
@@ -35,7 +35,7 @@ func (r *BranchRepository) SaveBranch(ctx context.Context, branch *branchdomain.
 	_, err = executor.ExecContext(
 		ctx,
 		`INSERT INTO branches (`+branchColumns+`)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		branch.ID(),
 		branch.TenantID(),
 		branch.Name().Value(),
@@ -47,6 +47,7 @@ func (r *BranchRepository) SaveBranch(ctx context.Context, branch *branchdomain.
 		branch.Location().Latitude(),
 		branch.Location().Longitude(),
 		branch.Location().GeofenceRadius(),
+		branch.GeofenceMode().String(),
 		branch.Timezone().Value(),
 		branch.IsActive(),
 		branch.CreatedAt(),
@@ -119,7 +120,7 @@ func (r *BranchRepository) UpdateBranch(ctx context.Context, branch *branchdomai
 		`UPDATE branches
 		 SET name=$2, city=$3, state=$4, country_code=$5, address_line1=$6,
 		     address_line2=$7, latitude=$8, longitude=$9, geofence_radius=$10,
-		     timezone=$11, is_active=$12, updated_at=$13
+		     geofence_mode=$11, timezone=$12, is_active=$13, updated_at=$14
 		 WHERE id=$1`,
 		branch.ID(),
 		branch.Name().Value(),
@@ -131,6 +132,7 @@ func (r *BranchRepository) UpdateBranch(ctx context.Context, branch *branchdomai
 		branch.Location().Latitude(),
 		branch.Location().Longitude(),
 		branch.Location().GeofenceRadius(),
+		branch.GeofenceMode().String(),
 		branch.Timezone().Value(),
 		branch.IsActive(),
 		branch.UpdatedAt(),
@@ -175,6 +177,7 @@ type branchModel struct {
 	Latitude       float64   `db:"latitude"`
 	Longitude      float64   `db:"longitude"`
 	GeofenceRadius int       `db:"geofence_radius"`
+	GeofenceMode   string    `db:"geofence_mode"`
 	Timezone       string    `db:"timezone"`
 	IsActive       bool      `db:"is_active"`
 	CreatedAt      time.Time `db:"created_at"`
@@ -194,6 +197,7 @@ func (m branchModel) toDomain() (*branchdomain.Branch, error) {
 		m.Latitude,
 		m.Longitude,
 		m.GeofenceRadius,
+		m.GeofenceMode,
 		m.Timezone,
 		m.IsActive,
 		m.CreatedAt,

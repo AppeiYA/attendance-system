@@ -20,21 +20,22 @@ var (
 )
 
 type Branch struct {
-	id        string
-	tenantID  string
-	name      *BranchName
-	address   *BranchAddress
-	city      *BranchCity
-	state     *BranchState
-	country   *shareddomain.Country
-	location  *shareddomain.Location
-	timezone  *shareddomain.Timezone
-	isActive  bool
-	createdAt time.Time
-	updatedAt time.Time
+	id           string
+	tenantID     string
+	name         *BranchName
+	address      *BranchAddress
+	city         *BranchCity
+	state        *BranchState
+	country      *shareddomain.Country
+	location     *shareddomain.Location
+	geofenceMode GeofenceMode
+	timezone     *shareddomain.Timezone
+	isActive     bool
+	createdAt    time.Time
+	updatedAt    time.Time
 }
 
-func NewBranch(id, tenantID, name string, city *BranchCity, state *BranchState, country *shareddomain.Country, address *BranchAddress, location *shareddomain.Location, timezone *shareddomain.Timezone, isActive bool) (*Branch, error) {
+func NewBranch(id, tenantID, name string, city *BranchCity, state *BranchState, country *shareddomain.Country, address *BranchAddress, location *shareddomain.Location, geofenceMode GeofenceMode, timezone *shareddomain.Timezone, isActive bool) (*Branch, error) {
 	if id == "" || !strings.HasPrefix(id, shareddomain.OrganizationBranchIDPrefix) {
 		return nil, ErrInvalidBranchID
 	}
@@ -68,6 +69,10 @@ func NewBranch(id, tenantID, name string, city *BranchCity, state *BranchState, 
 		return nil, shareddomain.ErrInvalidLocation
 	}
 
+	if !geofenceMode.IsValid() {
+		return nil, ErrInvalidGeofenceMode
+	}
+
 	if timezone == nil || timezone.IsZero() {
 		return nil, shareddomain.ErrInvalidTimezone
 	}
@@ -75,24 +80,25 @@ func NewBranch(id, tenantID, name string, city *BranchCity, state *BranchState, 
 	now := time.Now().UTC()
 
 	return &Branch{
-		id:        id,
-		tenantID:  tenantID,
-		name:      branchName,
-		address:   address,
-		city:      city,
-		state:     state,
-		country:   country,
-		location:  location,
-		timezone:  timezone,
-		isActive:  isActive,
-		createdAt: now,
-		updatedAt: now,
+		id:           id,
+		tenantID:     tenantID,
+		name:         branchName,
+		address:      address,
+		city:         city,
+		state:        state,
+		country:      country,
+		location:     location,
+		geofenceMode: geofenceMode,
+		timezone:     timezone,
+		isActive:     isActive,
+		createdAt:    now,
+		updatedAt:    now,
 	}, nil
 }
 
 // ReconstituteBranch rebuilds a branch from persisted columns. It validates
 // every stored value so a corrupted row cannot enter the domain unnoticed.
-func ReconstituteBranch(id, tenantID, name, city, state, countryCode, addressLine1, addressLine2 string, latitude, longitude float64, geofenceRadius int, timezone string, isActive bool, createdAt, updatedAt time.Time) (*Branch, error) {
+func ReconstituteBranch(id, tenantID, name, city, state, countryCode, addressLine1, addressLine2 string, latitude, longitude float64, geofenceRadius int, geofenceMode, timezone string, isActive bool, createdAt, updatedAt time.Time) (*Branch, error) {
 	if id == "" || !strings.HasPrefix(id, shareddomain.OrganizationBranchIDPrefix) {
 		return nil, ErrInvalidBranchID
 	}
@@ -131,24 +137,30 @@ func ReconstituteBranch(id, tenantID, name, city, state, countryCode, addressLin
 		return nil, err
 	}
 
+	parsedGeofenceMode, err := ParseGeofenceMode(geofenceMode)
+	if err != nil {
+		return nil, err
+	}
+
 	branchTimezone, err := shareddomain.NewTimezone(timezone)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Branch{
-		id:        id,
-		tenantID:  tenantID,
-		name:      branchName,
-		address:   address,
-		city:      branchCity,
-		state:     branchState,
-		country:   country,
-		location:  location,
-		timezone:  branchTimezone,
-		isActive:  isActive,
-		createdAt: createdAt.UTC(),
-		updatedAt: updatedAt.UTC(),
+		id:           id,
+		tenantID:     tenantID,
+		name:         branchName,
+		address:      address,
+		city:         branchCity,
+		state:        branchState,
+		country:      country,
+		location:     location,
+		geofenceMode: parsedGeofenceMode,
+		timezone:     branchTimezone,
+		isActive:     isActive,
+		createdAt:    createdAt.UTC(),
+		updatedAt:    updatedAt.UTC(),
 	}, nil
 }
 
@@ -182,6 +194,10 @@ func (b *Branch) Country() *shareddomain.Country {
 
 func (b *Branch) Location() *shareddomain.Location {
 	return b.location
+}
+
+func (b *Branch) GeofenceMode() GeofenceMode {
+	return b.geofenceMode
 }
 
 func (b *Branch) Timezone() *shareddomain.Timezone {

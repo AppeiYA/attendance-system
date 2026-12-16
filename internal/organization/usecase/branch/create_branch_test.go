@@ -45,6 +45,9 @@ func TestCreateBranchSuccess(t *testing.T) {
 	if response.GeofenceRadius != 100 {
 		t.Errorf("GeofenceRadius = %d, want 100", response.GeofenceRadius)
 	}
+	if response.GeofenceMode != string(branchdomain.GeofenceModeStrict) {
+		t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, branchdomain.GeofenceModeStrict)
+	}
 	if response.Timezone != "Africa/Lagos" {
 		t.Errorf("Timezone = %q, want %q", response.Timezone, "Africa/Lagos")
 	}
@@ -67,6 +70,51 @@ func TestCreateBranchSuccess(t *testing.T) {
 	if repo.saved[0].ID() != "obr-generated" || repo.saved[0].TenantID() != testTenantID {
 		t.Errorf("saved branch id/tenant = %q/%q", repo.saved[0].ID(), repo.saved[0].TenantID())
 	}
+	if repo.saved[0].GeofenceMode() != branchdomain.GeofenceModeStrict {
+		t.Errorf("saved GeofenceMode = %q, want %q", repo.saved[0].GeofenceMode(), branchdomain.GeofenceModeStrict)
+	}
+}
+
+func TestCreateBranchGeofenceMode(t *testing.T) {
+	t.Parallel()
+
+	t.Run("defaults empty geofence mode to strict", func(t *testing.T) {
+		t.Parallel()
+
+		portIn, repo, _, _ := newTestPort(t)
+		req := validCreateRequest()
+		req.GeofenceMode = ""
+
+		response, err := portIn.CreateBranch.Execute(testContext(), req)
+		if err != nil {
+			t.Fatalf("CreateBranch.Execute() unexpected error = %v", err)
+		}
+		if response.GeofenceMode != string(branchdomain.GeofenceModeStrict) {
+			t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, branchdomain.GeofenceModeStrict)
+		}
+		if repo.saved[0].GeofenceMode() != branchdomain.GeofenceModeStrict {
+			t.Errorf("saved GeofenceMode = %q, want %q", repo.saved[0].GeofenceMode(), branchdomain.GeofenceModeStrict)
+		}
+	})
+
+	t.Run("accepts flexible geofence mode", func(t *testing.T) {
+		t.Parallel()
+
+		portIn, repo, _, _ := newTestPort(t)
+		req := validCreateRequest()
+		req.GeofenceMode = string(branchdomain.GeofenceModeFlexible)
+
+		response, err := portIn.CreateBranch.Execute(testContext(), req)
+		if err != nil {
+			t.Fatalf("CreateBranch.Execute() unexpected error = %v", err)
+		}
+		if response.GeofenceMode != string(branchdomain.GeofenceModeFlexible) {
+			t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, branchdomain.GeofenceModeFlexible)
+		}
+		if repo.saved[0].GeofenceMode() != branchdomain.GeofenceModeFlexible {
+			t.Errorf("saved GeofenceMode = %q, want %q", repo.saved[0].GeofenceMode(), branchdomain.GeofenceModeFlexible)
+		}
+	})
 }
 
 func TestCreateBranchMissingTenantContext(t *testing.T) {
@@ -169,6 +217,11 @@ func TestCreateBranchValidation(t *testing.T) {
 			name:    "invalid location",
 			mutate:  func(r *organizationin.CreateBranchRequest) { r.GeofenceRadius = 0 },
 			wantErr: shareddomain.ErrInvalidLocation,
+		},
+		{
+			name:    "invalid geofence mode",
+			mutate:  func(r *organizationin.CreateBranchRequest) { r.GeofenceMode = "INVALID" },
+			wantErr: branchdomain.ErrInvalidGeofenceMode,
 		},
 		{
 			name:    "invalid timezone",

@@ -186,6 +186,7 @@ func branchFixtureWithID(
 		6.4550575,
 		3.3845612,
 		100,
+		string(branchdomain.GeofenceModeStrict),
 		"Africa/Lagos",
 		isActive,
 		createdAt,
@@ -208,6 +209,7 @@ func validCreateRequest() organizationin.CreateBranchRequest {
 		Latitude:       6.4550575,
 		Longitude:      3.3845612,
 		GeofenceRadius: 100,
+		GeofenceMode:   string(branchdomain.GeofenceModeStrict),
 		Timezone:       "Africa/Lagos",
 	}
 }
@@ -223,6 +225,7 @@ func validUpdateRequest(name string, isActive bool) organizationin.UpdateBranchR
 		Latitude:       6.4550575,
 		Longitude:      3.3845612,
 		GeofenceRadius: 100,
+		GeofenceMode:   string(branchdomain.GeofenceModeStrict),
 		Timezone:       "Africa/Lagos",
 		IsActive:       isActive,
 	}

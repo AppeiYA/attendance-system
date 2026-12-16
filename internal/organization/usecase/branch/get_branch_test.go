@@ -30,6 +30,9 @@ func TestGetBranchSuccess(t *testing.T) {
 		t.Errorf("response = %q/%q, want %q/%q",
 			response.ID, response.Name, expected.ID(), expected.Name().Value())
 	}
+	if response.GeofenceMode != expected.GeofenceMode().String() {
+		t.Errorf("GeofenceMode = %q, want %q", response.GeofenceMode, expected.GeofenceMode())
+	}
 	if !response.IsActive {
 		t.Error("IsActive = false, want true")
 	}

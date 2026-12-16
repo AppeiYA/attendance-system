@@ -39,6 +39,7 @@ type branchRequest struct {
 	Latitude       float64 `json:"latitude"`
 	Longitude      float64 `json:"longitude"`
 	GeofenceRadius int     `json:"geofence_radius" binding:"required,gt=0"`
+	GeofenceMode   *string `json:"geofence_mode,omitempty"`
 	Timezone       string  `json:"timezone" binding:"required"`
 	IsActive       *bool   `json:"is_active,omitempty"`
 }
@@ -46,6 +47,10 @@ type branchRequest struct {
 func (h *Handler) createBranch(c *gin.Context) {
 	var body branchRequest
 	if !bindOrganizationJSON(c, &body) {
+		return
+	}
+	geofenceMode, ok := extractGeofenceMode(c, body.GeofenceMode)
+	if !ok {
 		return
 	}
 	result, err := h.portIn.CreateBranch.Execute(c.Request.Context(), organizationin.CreateBranchRequest{
@@ -58,6 +63,7 @@ func (h *Handler) createBranch(c *gin.Context) {
 		Latitude:       body.Latitude,
 		Longitude:      body.Longitude,
 		GeofenceRadius: body.GeofenceRadius,
+		GeofenceMode:   geofenceMode,
 		Timezone:       body.Timezone,
 	})
 	if err != nil {
@@ -113,6 +119,10 @@ func (h *Handler) updateBranch(c *gin.Context) {
 		)
 		return
 	}
+	geofenceMode, ok := extractGeofenceMode(c, body.GeofenceMode)
+	if !ok {
+		return
+	}
 	result, err := h.portIn.UpdateBranch.Execute(c.Request.Context(), c.Param("branchID"), organizationin.UpdateBranchRequest{
 		Name:           body.Name,
 		City:           body.City,
@@ -123,6 +133,7 @@ func (h *Handler) updateBranch(c *gin.Context) {
 		Latitude:       body.Latitude,
 		Longitude:      body.Longitude,
 		GeofenceRadius: body.GeofenceRadius,
+		GeofenceMode:   geofenceMode,
 		Timezone:       body.Timezone,
 		IsActive:       *body.IsActive,
 	})
@@ -149,6 +160,23 @@ func (h *Handler) deactivateBranch(c *gin.Context) {
 		return
 	}
 	response.Success(c, "branch deactivated", http.StatusOK, result)
+}
+
+func extractGeofenceMode(c *gin.Context, raw *string) (string, bool) {
+	if raw == nil {
+		return "", true
+	}
+	if *raw == "" {
+		response.ErrorWithDetails(
+			c,
+			"validation_error",
+			"invalid request body",
+			http.StatusBadRequest,
+			[]response.FieldError{{Field: "geofence_mode", Message: "must be one of [STRICT FLEXIBLE]"}},
+		)
+		return "", false
+	}
+	return *raw, true
 }
 
 func bindOrganizationJSON(c *gin.Context, target any) bool {
