@@ -46,3 +46,14 @@ func (s *NoopSender) SendPasswordResetEmail(
 		slog.Time("expires_at", expiresAt))
 	return errors.New("password reset email delivery is not configured")
 }
+
+func (s *NoopSender) SendInvitationEmail(
+	ctx context.Context,
+	_ string,
+	_ string,
+	expiresAt time.Time,
+) error {
+	s.logger.InfoContext(ctx, "invitation email not delivered (noop sender)",
+		slog.Time("expires_at", expiresAt))
+	return nil
+}

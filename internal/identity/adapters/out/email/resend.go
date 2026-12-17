@@ -8,7 +8,6 @@ import (
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/email/resend"
 )
 
-
 type ResendSender struct {
 	client *resend.Client
 }
@@ -23,6 +22,10 @@ func (r *ResendSender) SendVerificationEmail(ctx context.Context, to, actionURL 
 
 func (r *ResendSender) SendPasswordResetEmail(ctx context.Context, to, actionURL string, expiresAt time.Time) error {
 	return r.sendAction(ctx, to, "Reset your password", "Reset your password by visiting", actionURL, expiresAt)
+}
+
+func (r *ResendSender) SendInvitationEmail(ctx context.Context, to, actionURL string, expiresAt time.Time) error {
+	return r.sendAction(ctx, to, "You have been invited", "Accept your employee invitation by visiting", actionURL, expiresAt)
 }
 
 func (r *ResendSender) sendAction(ctx context.Context, to, subject, lead, actionURL string, expiresAt time.Time) error {
