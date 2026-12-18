@@ -66,13 +66,7 @@ type InviteEmployeeResponse struct {
 	ExpiresAt    time.Time
 }
 
-// ─────────────────────────────────────────────────────────────
-// Use case interface
-// ─────────────────────────────────────────────────────────────
 
-// InviteEmployeeUseCase initiates the employee onboarding workflow. It creates
-// an employee record in the INVITED state, persists a hashed invitation token,
-// and dispatches the invitation email.
 type InviteEmployeeUseCase interface {
 	Execute(ctx context.Context, req InviteEmployeeRequest) (*InviteEmployeeResponse, error)
 }

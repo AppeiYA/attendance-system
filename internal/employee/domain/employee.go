@@ -12,6 +12,7 @@ var (
 	ErrInvalidEmployeeID               = customerrors.NewBadRequestError("invalid employee ID")
 	ErrTenantIDCannotBeEmpty           = customerrors.NewBadRequestError("tenant ID cannot be empty")
 	ErrEmployeeCodeAlreadyExists       = customerrors.NewConflictError("employee code already exists")
+	ErrEmployeeEmailAlreadyExists      = customerrors.NewConflictError("an employee or invitation with this email already exists")
 	ErrInvalidMembershipID             = customerrors.NewBadRequestError("invalid membership ID")
 	ErrInvalidBranchID                 = customerrors.NewBadRequestError("invalid branch ID")
 	ErrInvalidDepartmentID             = customerrors.NewBadRequestError("invalid department ID")

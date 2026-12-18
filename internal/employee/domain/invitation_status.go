@@ -18,12 +18,12 @@ const (
 )
 
 var validInvitationTransitions = map[InvitationStatus][]InvitationStatus{
-	InvitationStatusPending:   {InvitationStatusDelivered, InvitationStatusRevoked, InvitationStatusExpired, InvitationStatusFailed},
-	InvitationStatusDelivered: {InvitationStatusAccepted, InvitationStatusRevoked, InvitationStatusExpired},
-	InvitationStatusFailed:    {InvitationStatusDelivered, InvitationStatusRevoked, InvitationStatusExpired},
+	InvitationStatusPending:   {InvitationStatusDelivered, InvitationStatusAccepted, InvitationStatusRevoked, InvitationStatusExpired, InvitationStatusFailed},
+	InvitationStatusDelivered: {InvitationStatusPending, InvitationStatusAccepted, InvitationStatusRevoked, InvitationStatusExpired},
+	InvitationStatusFailed:    {InvitationStatusPending, InvitationStatusDelivered, InvitationStatusRevoked, InvitationStatusExpired},
 	InvitationStatusAccepted:  {},
 	InvitationStatusRevoked:   {},
-	InvitationStatusExpired:   {},
+	InvitationStatusExpired:   {InvitationStatusPending},
 }
 
 func (iss InvitationStatus) CanTransitionTo(target InvitationStatus) bool {

@@ -20,6 +20,10 @@ type AcceptInvitationRequest struct {
 	// An empty string means the invitee chose not to supply one.
 	PhoneNumber string
 
+	// FirstName and LastName are the invitee's profile names.
+	FirstName string
+	LastName  string
+
 	// Password is the plaintext password chosen by the invitee.
 	// The use case hashes it before persisting.
 	Password string

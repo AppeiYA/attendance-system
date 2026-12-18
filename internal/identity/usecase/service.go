@@ -6,7 +6,6 @@ package usecase
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -71,17 +70,17 @@ func newDeps(cfg Config, dependencies Dependencies) (*deps, error) {
 		d.Logger = slog.Default()
 	}
 	if d.Hasher == nil {
-		return nil, errors.New("identity usecase: password hasher is required")
+		return nil, customerrors.NewInternalServerError("identity usecase: password hasher is required")
 	}
 	// A real hash makes the "account not found" path spend the same bcrypt
 	// work as a wrong password, so login timing does not reveal which emails
 	// are registered. Fail startup rather than silently leaving it empty.
 	hash, err := d.Hasher.HashPassword("timing-equalisation-placeholder")
 	if err != nil {
-		return nil, fmt.Errorf("identity usecase: generate dummy password hash: %w", err)
+		return nil, customerrors.WrapInternalServerError("identity usecase: generate dummy password hash", err)
 	}
 	if hash == "" {
-		return nil, errors.New("identity usecase: dummy password hash is empty")
+		return nil, customerrors.NewInternalServerError("identity usecase: dummy password hash is empty")
 	}
 	d.dummyPasswordHash = hash
 	return d, nil
@@ -95,22 +94,23 @@ func New(cfg Config, dependencies Dependencies) (*identityin.PortIn, error) {
 	}
 
 	return &identityin.PortIn{
-		Register:           &registerUsecase{d: d},
-		VerifyEmail:        &verifyEmailUsecase{d: d},
-		ResendVerification: &resendVerificationUsecase{d: d},
-		Login:              &loginUsecase{d: d},
-		SelectTenant:       &selectTenantUsecase{d: d},
-		Refresh:            &refreshUsecase{d: d},
-		Logout:             &logoutUsecase{d: d},
-		LogoutAll:          &logoutAllUsecase{d: d},
-		ForgotPassword:     &forgotPasswordUsecase{d: d},
-		ResetPassword:      &resetPasswordUsecase{d: d},
-		ChangePassword:     &changePasswordUsecase{d: d},
-		GetMe:              &getMeUsecase{d: d},
-		UpdateMe:           &updateMeUsecase{d: d},
-		ListSessions:       &listSessionsUsecase{d: d},
-		RevokeSession:      &revokeSessionUsecase{d: d},
-		Cleanup:            &cleanupUsecase{d: d},
+		Register:                    &registerUsecase{d: d},
+		ProvisionUserFromInvitation: &provisionUserFromInvitationUsecase{d: d},
+		VerifyEmail:                 &verifyEmailUsecase{d: d},
+		ResendVerification:          &resendVerificationUsecase{d: d},
+		Login:                       &loginUsecase{d: d},
+		SelectTenant:                &selectTenantUsecase{d: d},
+		Refresh:                     &refreshUsecase{d: d},
+		Logout:                      &logoutUsecase{d: d},
+		LogoutAll:                   &logoutAllUsecase{d: d},
+		ForgotPassword:              &forgotPasswordUsecase{d: d},
+		ResetPassword:               &resetPasswordUsecase{d: d},
+		ChangePassword:              &changePasswordUsecase{d: d},
+		GetMe:                       &getMeUsecase{d: d},
+		UpdateMe:                    &updateMeUsecase{d: d},
+		ListSessions:                &listSessionsUsecase{d: d},
+		RevokeSession:               &revokeSessionUsecase{d: d},
+		Cleanup:                     &cleanupUsecase{d: d},
 	}, nil
 }
 
@@ -192,7 +192,7 @@ func (d *deps) enqueueEmail(
 	message identityout.EmailMessage,
 ) error {
 	if d.EmailEnqueuer == nil {
-		return errors.New("identity usecase: email enqueuer is not configured")
+		return customerrors.NewInternalServerError("identity usecase: email enqueuer is not configured")
 	}
 	return d.EmailEnqueuer.Enqueue(ctx, emailType, message)
 }

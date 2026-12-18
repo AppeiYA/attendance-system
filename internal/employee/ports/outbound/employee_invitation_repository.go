@@ -2,6 +2,7 @@ package employeeout
 
 import (
 	"context"
+	"time"
 
 	"github.com/AppeiYA/attendance-system/internal/employee/domain"
 )
@@ -19,6 +20,10 @@ type EmployeeInvitationRepository interface {
 	// Save stores a new invitation.
 	Save(ctx context.Context, invitation *domain.Invitation) error
 
+	// ExpirePendingByEmail marks expired, unaccepted invitations for an email
+	// as expired so they no longer reserve that address.
+	ExpirePendingByEmail(ctx context.Context, tenantID, email string, now time.Time) error
+
 	// FindByID returns the invitation with the given ID inside tenantID, or an
 	// error if no matching row exists.
 	FindByID(ctx context.Context, tenantID, invitationID string) (*domain.Invitation, error)
@@ -29,6 +34,16 @@ type EmployeeInvitationRepository interface {
 
 	// Update persists mutations to an existing invitation.
 	Update(ctx context.Context, invitation *domain.Invitation) error
+
+	// UpdateDeliveryStatus applies a worker outcome only while the token hash
+	// still identifies the current issuance. It must not overwrite invitation
+	// fields changed by a concurrent resend or acceptance.
+	UpdateDeliveryStatus(
+		ctx context.Context,
+		tenantID, invitationID, tokenHash string,
+		status domain.InvitationStatus,
+		at time.Time,
+	) error
 
 	// ListByTenantID returns one page of invitations belonging to tenantID,
 	// restricted by filter. limit and offset must already be normalized by the

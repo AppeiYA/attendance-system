@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	departmentdomain "github.com/AppeiYA/attendance-system/internal/organization/domain/departments"
 	organizationout "github.com/AppeiYA/attendance-system/internal/organization/ports/out"
 	appdb "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/db"
+	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 	"github.com/lib/pq"
 )
 
@@ -194,5 +194,5 @@ func mapDepartmentWriteError(err error) error {
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == "departments_tenant_name_lower_idx" {
 		return organizationout.ErrDepartmentNameAlreadyExists
 	}
-	return fmt.Errorf("organization postgres: write department: %w", err)
+	return customerrors.WrapInternalServerError("organization postgres: write department", err)
 }

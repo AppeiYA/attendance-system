@@ -24,6 +24,23 @@ type RegisterResponse struct {
 	UserID string `json:"user_id"`
 }
 
+type ProvisionUserFromInvitationRequest struct {
+	MembershipID string
+	TenantID     string
+	Email        string
+	PhoneNumber  string
+	FirstName    string
+	LastName     string
+	// Password is validated and hashed by the identity use case and must never
+	// be logged or persisted in plaintext.
+	Password string
+}
+
+type ProvisionUserFromInvitationResponse struct {
+	UserID       string
+	MembershipID string
+}
+
 type VerifyEmailRequest struct {
 	Token     string
 	IP        string
@@ -155,6 +172,10 @@ type RegisterUseCase interface {
 	Execute(ctx context.Context, req RegisterRequest) (*RegisterResponse, error)
 }
 
+type ProvisionUserFromInvitationUseCase interface {
+	Execute(ctx context.Context, req ProvisionUserFromInvitationRequest) (*ProvisionUserFromInvitationResponse, error)
+}
+
 type VerifyEmailUseCase interface {
 	Execute(ctx context.Context, req VerifyEmailRequest) error
 }
@@ -218,20 +239,21 @@ type CleanupUseCase interface {
 // PortIn aggregates the Phase 1 identity use cases behind one injectable
 // surface. Adapters depend on this struct, never on the concrete use cases.
 type PortIn struct {
-	Register           RegisterUseCase
-	VerifyEmail        VerifyEmailUseCase
-	ResendVerification ResendVerificationUseCase
-	Login              LoginUseCase
-	SelectTenant       SelectTenantUseCase
-	Refresh            RefreshUseCase
-	Logout             LogoutUseCase
-	LogoutAll          LogoutAllUseCase
-	ForgotPassword     ForgotPasswordUseCase
-	ResetPassword      ResetPasswordUseCase
-	ChangePassword     ChangePasswordUseCase
-	GetMe              GetMeUseCase
-	UpdateMe           UpdateMeUseCase
-	ListSessions       ListSessionsUseCase
-	RevokeSession      RevokeSessionUseCase
-	Cleanup            CleanupUseCase
+	Register                    RegisterUseCase
+	ProvisionUserFromInvitation ProvisionUserFromInvitationUseCase
+	VerifyEmail                 VerifyEmailUseCase
+	ResendVerification          ResendVerificationUseCase
+	Login                       LoginUseCase
+	SelectTenant                SelectTenantUseCase
+	Refresh                     RefreshUseCase
+	Logout                      LogoutUseCase
+	LogoutAll                   LogoutAllUseCase
+	ForgotPassword              ForgotPasswordUseCase
+	ResetPassword               ResetPasswordUseCase
+	ChangePassword              ChangePasswordUseCase
+	GetMe                       GetMeUseCase
+	UpdateMe                    UpdateMeUseCase
+	ListSessions                ListSessionsUseCase
+	RevokeSession               RevokeSessionUseCase
+	Cleanup                     CleanupUseCase
 }

@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	branchdomain "github.com/AppeiYA/attendance-system/internal/organization/domain/branches"
 	organizationout "github.com/AppeiYA/attendance-system/internal/organization/ports/out"
 	appdb "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/db"
+	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 	"github.com/lib/pq"
 )
 
@@ -227,5 +227,5 @@ func mapBranchWriteError(err error) error {
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == "branches_tenant_name_lower_idx" {
 		return organizationout.ErrBranchNameAlreadyExists
 	}
-	return fmt.Errorf("organization postgres: write branch: %w", err)
+	return customerrors.WrapInternalServerError("organization postgres: write branch", err)
 }

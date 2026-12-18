@@ -3,6 +3,7 @@ package generator
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 )
@@ -32,4 +33,9 @@ func (g *TokenGenerator) Hash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 
 	return hex.EncodeToString(sum[:])
+}
+
+// Verify compares a candidate token against its stored hash in constant time.
+func (g *TokenGenerator) Verify(storedHash, candidate string) bool {
+	return subtle.ConstantTimeCompare([]byte(storedHash), []byte(g.Hash(candidate))) == 1
 }

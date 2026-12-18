@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
+	employeepostgres "github.com/AppeiYA/attendance-system/internal/employee/adapters/out/postgres"
+	employeeusecase "github.com/AppeiYA/attendance-system/internal/employee/usecase"
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/config"
+	appdb "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/db"
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/logger"
 	"github.com/AppeiYA/attendance-system/internal/worker"
 )
@@ -19,7 +24,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (runErr error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -37,7 +42,29 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	registrars, err := worker.DefaultRegistrars(cfg, log)
+	database, err := appdb.Connect(cfg.AppDB)
+	if err != nil {
+		return fmt.Errorf("worker: connect application database: %w", err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("worker: close application database: %w", err))
+		}
+	}()
+
+	repository := employeepostgres.NewInvitationRepository(
+		appdb.NewRepository(database),
+		appdb.NewGlobalRepository(database),
+	)
+	deliveryStatus, err := employeeusecase.NewInvitationDeliveryStatusUseCase(
+		repository,
+		appdb.NewTransactionManager(database),
+	)
+	if err != nil {
+		return err
+	}
+
+	registrars, err := worker.DefaultRegistrars(cfg, log, deliveryStatus)
 	if err != nil {
 		return err
 	}

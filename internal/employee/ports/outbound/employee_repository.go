@@ -40,6 +40,12 @@ type EmployeeRepository interface {
 	// employeeCode inside tenantID, or an error if no matching row exists.
 	FindByEmployeeCode(ctx context.Context, tenantID, employeeCode string) (*domain.Employee, error)
 
+	// FindByEmail returns the employee associated with email inside tenantID,
+	// or an error if no matching row exists. Email resolution is
+	// case-insensitive and covers both pending invitations and accepted
+	// employees.
+	FindByEmail(ctx context.Context, tenantID, email string) (*domain.Employee, error)
+
 	// Update persists mutations to an existing employee.
 	Update(ctx context.Context, employee *domain.Employee) error
 

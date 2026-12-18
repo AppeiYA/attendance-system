@@ -5,12 +5,9 @@ import (
 	"errors"
 	"time"
 
-	identitydomain "github.com/AppeiYA/attendance-system/internal/identity/domain"
-
 	employeedomain "github.com/AppeiYA/attendance-system/internal/employee/domain"
 	employeein "github.com/AppeiYA/attendance-system/internal/employee/ports/inbound"
 	employeeout "github.com/AppeiYA/attendance-system/internal/employee/ports/outbound"
-	shareddomain "github.com/AppeiYA/attendance-system/internal/shared/domain"
 )
 
 type acceptInvitationUsecase struct {
@@ -26,26 +23,6 @@ func (u *acceptInvitationUsecase) Execute(
 	if req.Token == "" {
 		return nil, employeeout.ErrInvitationTokenNotFound
 	}
-	password, err := identitydomain.NewPassword(req.Password)
-	if err != nil {
-		return nil, err
-	}
-	phoneNumber, err := shareddomain.NewOptionalPhoneNumber(req.PhoneNumber)
-	if err != nil {
-		return nil, err
-	}
-	if u.d.Accounts != nil && u.d.Hasher == nil {
-		return nil, employeeout.ErrAccountProvisioningNotConfigured
-	}
-
-	var passwordHash string
-	if u.d.Accounts != nil {
-		passwordHash, err = u.d.Hasher.HashPassword(password.Value())
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	tokenHashValue := u.d.TokenHasher.Hash(req.Token)
 	candidateHash, err := employeedomain.NewInvitationTokenHash(tokenHashValue)
 	if err != nil {
@@ -103,18 +80,14 @@ func (u *acceptInvitationUsecase) Execute(
 		}
 
 		if u.d.Accounts != nil {
-			phone := ""
-			if phoneNumber != nil {
-				phone = phoneNumber.Value()
-			}
 			if err := u.d.Accounts.ProvisionInvitationAccount(txctx, employeeout.ProvisionInvitationAccountInput{
-				InvitationID: invitation.ID(),
-				EmployeeID:   employee.ID(),
 				MembershipID: invitation.MembershipID(),
 				TenantID:     tenantID,
 				Email:        invitation.InvitedEmail().Value(),
-				PhoneNumber:  phone,
-				PasswordHash: passwordHash,
+				PhoneNumber:  req.PhoneNumber,
+				FirstName:    req.FirstName,
+				LastName:     req.LastName,
+				Password:     req.Password,
 			}); err != nil {
 				return err
 			}

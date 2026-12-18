@@ -2,21 +2,44 @@
 // code the transport layer should return.
 package customerrors
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+)
 
 type CustomError struct {
 	Message string
 	Code    int
+	context string
+	cause   error
 }
 
 func (e *CustomError) Error() string {
+	if e.context != "" && e.cause != nil {
+		return fmt.Sprintf("%s: %v", e.context, e.cause)
+	}
 	return e.Message
+}
+
+func (e *CustomError) Unwrap() error {
+	return e.cause
 }
 
 func NewCustomError(message string, code int) *CustomError {
 	return &CustomError{
 		Message: message,
 		Code:    code,
+	}
+}
+
+// WrapInternalServerError preserves the underlying cause for errors.Is and
+// errors.As while exposing only a generic message through HTTP error handling.
+func WrapInternalServerError(context string, cause error) *CustomError {
+	return &CustomError{
+		Message: "internal server error",
+		Code:    http.StatusInternalServerError,
+		context: context,
+		cause:   cause,
 	}
 }
 

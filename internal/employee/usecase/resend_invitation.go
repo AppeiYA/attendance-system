@@ -29,7 +29,7 @@ func (u *resendInvitationUsecase) Execute(
 
 	var invitation *employeedomain.Invitation
 	var rawToken string
-	var expired bool
+	var tokenHashValue string
 
 	now := time.Now().UTC()
 	expiresAt := now.Add(u.d.cfg.InvitationTTL)
@@ -46,19 +46,6 @@ func (u *resendInvitationUsecase) Execute(
 			return employeedomain.ErrInvitationAlreadyAccepted
 		case employeedomain.InvitationStatusRevoked:
 			return employeedomain.ErrInvitationRevoked
-		case employeedomain.InvitationStatusExpired:
-			expired = true
-			return nil
-		}
-		if invitation.IsExpired(now) {
-			if err := invitation.Expire(now); err != nil {
-				return err
-			}
-			if err := u.d.Invitations.Update(txctx, invitation); err != nil {
-				return err
-			}
-			expired = true
-			return nil
 		}
 
 		rawToken, err = u.d.Tokens.Generate()
@@ -69,6 +56,7 @@ func (u *resendInvitationUsecase) Execute(
 		if err != nil {
 			return err
 		}
+		tokenHashValue = tokenHash.Value()
 		if err := invitation.ReissueToken(tokenHash, expiresAt, now); err != nil {
 			return err
 		}
@@ -77,26 +65,19 @@ func (u *resendInvitationUsecase) Execute(
 	if err != nil {
 		return nil, err
 	}
-	if expired {
-		return nil, employeedomain.ErrInvitationExpired
-	}
 
 	if err := u.d.Sender.SendInvitation(
 		ctx,
+		invitation.ID(),
+		invitation.TenantID(),
 		invitation.InvitedEmail().Value(),
 		rawToken,
+		tokenHashValue,
 		invitation.ExpiresAt(),
 	); err != nil {
 		u.d.markInvitationFailedBestEffort(ctx, invitation, invitation.ID())
 		return nil, err
 	}
-	if err := u.d.markInvitationDelivered(ctx, invitation); err != nil {
-		u.d.Logger.WarnContext(ctx, "mark invitation delivered",
-			"invitation_id", invitation.ID(),
-			"error.message", err.Error())
-		return nil, err
-	}
-
 	return &employeein.ResendInvitationResponse{
 		InvitationID: invitation.ID(),
 		InvitedEmail: invitation.InvitedEmail().Value(),

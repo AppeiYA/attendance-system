@@ -101,7 +101,7 @@ func Test_NewEmail(t *testing.T) {
 func Test_NewEmail_NormalizesToLowercase(t *testing.T) {
 	t.Parallel()
 
-	email, err := NewEmail("John.Doe@Example.COM")
+	email, err := NewEmail("  John.Doe@Example.COM  ")
 	if err != nil {
 		t.Fatalf("NewEmail() unexpected error = %v", err)
 	}

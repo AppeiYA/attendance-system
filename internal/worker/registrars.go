@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	employeeadapter "github.com/AppeiYA/attendance-system/internal/employee/adapters/out/worker"
+	employeein "github.com/AppeiYA/attendance-system/internal/employee/ports/inbound"
 	employeeout "github.com/AppeiYA/attendance-system/internal/employee/ports/outbound"
 	identityemailadapter "github.com/AppeiYA/attendance-system/internal/identity/adapters/out/email"
 	identityadapter "github.com/AppeiYA/attendance-system/internal/identity/adapters/out/worker"
@@ -15,7 +16,11 @@ import (
 )
 
 // DefaultRegistrars builds the production task registrars for every domain.
-func DefaultRegistrars(cfg *config.Config, logger *slog.Logger) ([]Registrar, error) {
+func DefaultRegistrars(
+	cfg *config.Config,
+	logger *slog.Logger,
+	deliveryStatus employeein.InvitationDeliveryStatusUseCase,
+) ([]Registrar, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("worker: config is required")
 	}
@@ -43,7 +48,7 @@ func DefaultRegistrars(cfg *config.Config, logger *slog.Logger) ([]Registrar, er
 	if !ok {
 		return nil, fmt.Errorf("worker: email sender does not support employee invitations")
 	}
-	invitationHandler, err := employeeadapter.NewInvitationHandler(invitationEmailSender, logger)
+	invitationHandler, err := employeeadapter.NewInvitationHandler(invitationEmailSender, deliveryStatus, logger)
 	if err != nil {
 		return nil, err
 	}

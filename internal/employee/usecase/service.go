@@ -5,7 +5,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	employeedomain "github.com/AppeiYA/attendance-system/internal/employee/domain"
 	employeein "github.com/AppeiYA/attendance-system/internal/employee/ports/inbound"
 	employeeout "github.com/AppeiYA/attendance-system/internal/employee/ports/outbound"
+	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 	tenantctx "github.com/AppeiYA/attendance-system/internal/shared/tenant"
 )
 
@@ -38,7 +38,6 @@ type Dependencies struct {
 	Sender       employeeout.InvitationSender
 	IDs          employeeout.IDGenerator
 	Transactions employeeout.TransactionManager
-	Hasher       employeeout.PasswordHasher
 	Accounts     employeeout.InvitationAccountProvisioner
 	Logger       *slog.Logger
 }
@@ -53,36 +52,32 @@ func newDeps(cfg Config, dependencies Dependencies) (*deps, error) {
 		cfg.InvitationTTL = DefaultInvitationTTL
 	}
 	if dependencies.Employees == nil {
-		return nil, errors.New("employee usecase: employee repository is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: employee repository is required")
 	}
 	if dependencies.Invitations == nil {
-		return nil, errors.New("employee usecase: invitation repository is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: invitation repository is required")
 	}
 	if dependencies.Memberships == nil {
-		return nil, errors.New("employee usecase: membership reader is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: membership reader is required")
 	}
 	if dependencies.Identity == nil {
-		return nil, errors.New("employee usecase: identity reader is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: identity reader is required")
 	}
 	if dependencies.Tokens == nil {
-		return nil, errors.New("employee usecase: invitation token generator is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: invitation token generator is required")
 	}
 	if dependencies.TokenHasher == nil {
-		return nil, errors.New("employee usecase: invitation token hasher is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: invitation token hasher is required")
 	}
 	if dependencies.Sender == nil {
-		return nil, errors.New("employee usecase: invitation sender is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: invitation sender is required")
 	}
 	if dependencies.IDs == nil {
-		return nil, errors.New("employee usecase: id generator is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: id generator is required")
 	}
 	if dependencies.Transactions == nil {
-		return nil, errors.New("employee usecase: transaction manager is required")
+		return nil, customerrors.NewInternalServerError("employee usecase: transaction manager is required")
 	}
-	if dependencies.Accounts != nil && dependencies.Hasher == nil {
-		return nil, errors.New("employee usecase: password hasher is required when account provisioning is configured")
-	}
-
 	d := &deps{cfg: cfg, Dependencies: dependencies}
 	if d.Logger == nil {
 		d.Logger = slog.Default()
@@ -125,25 +120,30 @@ func tenantContext(ctx context.Context, tenantID string) (context.Context, strin
 	return ctx, tenantID, nil
 }
 
-func (d *deps) markInvitationDelivered(ctx context.Context, invitation *employeedomain.Invitation) error {
-	if err := invitation.MarkDelivered(); err != nil {
-		return err
-	}
-	return d.Transactions.WithinTransaction(ctx, func(txctx context.Context) error {
-		return d.Invitations.Update(txctx, invitation)
-	})
-}
-
 func (d *deps) markInvitationFailedBestEffort(
 	ctx context.Context,
 	invitation *employeedomain.Invitation,
 	invitationID string,
 ) {
-	if err := invitation.MarkFailed(); err != nil {
+	now := time.Now().UTC()
+	var err error
+	if invitation.IsExpired(now) {
+		err = invitation.Expire(now)
+	} else {
+		err = invitation.MarkFailed()
+	}
+	if err != nil {
 		return
 	}
 	if err := d.Transactions.WithinTransaction(ctx, func(txctx context.Context) error {
-		return d.Invitations.Update(txctx, invitation)
+		return d.Invitations.UpdateDeliveryStatus(
+			txctx,
+			invitation.TenantID(),
+			invitation.ID(),
+			invitation.TokenHash().Value(),
+			invitation.Status(),
+			now,
+		)
 	}); err != nil {
 		d.Logger.WarnContext(ctx, "mark invitation delivery failed",
 			"invitation_id", invitationID,

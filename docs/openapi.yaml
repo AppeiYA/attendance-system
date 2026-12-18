@@ -6,7 +6,7 @@ info:
     Multi-tenant attendance system HTTP API.
 
     ### Response Envelope
-    All `/auth`, `/me`, `/branches`, `/departments`, and `/platform` endpoints wrap responses in a standard envelope:
+    All `/auth`, `/me`, `/branches`, `/departments`, `/employees`, `/invitations`, and `/platform` endpoints wrap responses in a standard envelope:
     - Success: `{ "success": true, "message": "...", "data": ... }` (`data` is omitted when empty).
     - Error: `{ "success": false, "message": "..." }`
     - Validation error (`400`): `{ "success": false, "message": "invalid request body", "error": "validation_error", "details": [{ "field": "...", "message": "..." }] }`
@@ -33,10 +33,123 @@ tags:
     description: Tenant-scoped branch management.
   - name: Departments
     description: Tenant-scoped department management.
+  - name: Employees
+    description: Employee invitations and onboarding.
   - name: Platform Auth
     description: Global platform operator authentication and profile endpoints (protected by PLATFORM_IP_ALLOWLIST when configured).
 
 paths:
+  /employees/invitations:
+    post:
+      tags: [Employees]
+      summary: Invite an employee
+      description: Creates the employee and invitation atomically, then queues the invitation email. Requires an authenticated tenant administrator.
+      operationId: inviteEmployee
+      security:
+        - UserBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, employee_code, job_title, employment_type, employment_start_date, work_mode]
+              properties:
+                email: { type: string, format: email }
+                employee_code: { type: string }
+                branch_id: { type: string }
+                department_id: { type: string }
+                manager_id: { type: string }
+                job_title: { type: string }
+                employment_type: { type: string, enum: [FULL_TIME, PART_TIME, CONTRACT, INTERN] }
+                employment_start_date: { type: string, format: date-time }
+                work_mode: { type: string, enum: [OFFICE, REMOTE, HYBRID, FIELD] }
+      responses:
+        "201":
+          description: Employee invitation created.
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /employees/invitations/{invitationID}/resend:
+    post:
+      tags: [Employees]
+      summary: Resend an employee invitation
+      description: Generates a fresh token and queues the invitation again. Expired and delivery-failed invitations can be resent; accepted and revoked invitations cannot.
+      operationId: resendEmployeeInvitation
+      security:
+        - UserBearerAuth: []
+      parameters:
+        - name: invitationID
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invitation resent.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /employees/invitations/{invitationID}:
+    delete:
+      tags: [Employees]
+      summary: Revoke an employee invitation
+      operationId: revokeEmployeeInvitation
+      security:
+        - UserBearerAuth: []
+      parameters:
+        - name: invitationID
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invitation revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /invitations/accept:
+    post:
+      tags: [Employees]
+      summary: Accept an employee invitation
+      description: Creates a new user or adds the tenant membership to an existing account, activates the employee, and consumes the invitation token atomically. Existing account credentials and profile are preserved.
+      operationId: acceptEmployeeInvitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, first_name, last_name, password]
+              properties:
+                token: { type: string }
+                first_name: { type: string }
+                last_name: { type: string }
+                phone_number: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Invitation accepted and account created.
+        "400":
+          $ref: "#/components/responses/BadRequestOrValidation"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /healthz:
     get:
       tags: [System]

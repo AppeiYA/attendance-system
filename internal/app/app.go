@@ -16,6 +16,7 @@ import (
 	"github.com/hibiken/asynq"
 
 	"github.com/AppeiYA/attendance-system/docs"
+	employeemodule "github.com/AppeiYA/attendance-system/internal/employee"
 	identitymodule "github.com/AppeiYA/attendance-system/internal/identity"
 	identityhttp "github.com/AppeiYA/attendance-system/internal/identity/adapters/in/http"
 	jwtadapter "github.com/AppeiYA/attendance-system/internal/identity/adapters/out/jwt"
@@ -44,6 +45,8 @@ type App struct {
 
 	identityModule *identitymodule.Module
 	identityAuth   *identityhttp.AuthMiddleware
+
+	employeeModule *employeemodule.Module
 
 	organizationModule *organizationmodule.Module
 
@@ -124,6 +127,20 @@ func New(
 		_ = redisClient.Close()
 		_ = database.Close()
 		return nil, fmt.Errorf("build identity module: %w", err)
+	}
+	if err := app.InitializeEmployee(
+		repository,
+		globalRepository,
+		transactions,
+		ids,
+		opaqueTokens,
+		asynqQueue,
+		api,
+		app.identityAuth.RequireUser(),
+	); err != nil {
+		_ = redisClient.Close()
+		_ = database.Close()
+		return nil, fmt.Errorf("build employee module: %w", err)
 	}
 	if err := app.InitializeOrganization(repository, transactions, ids, api, app.identityAuth.RequireUser()); err != nil {
 		_ = redisClient.Close()

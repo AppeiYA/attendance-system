@@ -249,8 +249,8 @@ func (i *Invitation) MarkFailed() error {
 }
 
 // ReissueToken replaces the invitation's stored token hash and expiry time so
-// a new link can be delivered. Only non-terminal invitations can be reissued.
-// The caller is responsible for updating delivery status after enqueueing.
+// a new link can be delivered. It resets the delivery status because queueing
+// a new link does not mean that it has been delivered.
 func (i *Invitation) ReissueToken(tokenHash *InvitationTokenHash, expiresAt, at time.Time) error {
 	if tokenHash == nil || tokenHash.IsZero() {
 		return ErrInvalidInvitationTokenHash
@@ -266,15 +266,14 @@ func (i *Invitation) ReissueToken(tokenHash *InvitationTokenHash, expiresAt, at 
 		return ErrInvitationAlreadyAccepted
 	case InvitationStatusRevoked:
 		return ErrInvitationRevoked
-	case InvitationStatusExpired:
-		return ErrInvitationExpired
 	}
-	if i.status.IsTerminal() {
+	if i.status.IsTerminal() && i.status != InvitationStatusExpired {
 		return ErrInvalidInvitationStatusTransition
 	}
 
 	i.tokenHash = tokenHash
 	i.expiresAt = expiresAt.UTC()
+	i.status = InvitationStatusPending
 	return nil
 }
 

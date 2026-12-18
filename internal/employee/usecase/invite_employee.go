@@ -56,11 +56,19 @@ func (u *inviteEmployeeUsecase) Execute(
 	var employee *employeedomain.Employee
 	var invitation *employeedomain.Invitation
 	var rawToken string
+	var tokenHashValue string
 
 	now := time.Now().UTC()
 	expiresAt := now.Add(u.d.cfg.InvitationTTL)
 
 	err = u.d.Transactions.WithinTransaction(ctx, func(txctx context.Context) error {
+		if err := u.d.Invitations.ExpirePendingByEmail(txctx, tenantID, email.Value(), now); err != nil {
+			return err
+		}
+		if err := u.ensureEmailNotAlreadyInvited(txctx, tenantID, email); err != nil {
+			return err
+		}
+
 		if _, err := u.d.Employees.FindByEmployeeCode(txctx, tenantID, code.Value()); err == nil {
 			return employeedomain.ErrEmployeeCodeAlreadyExists
 		} else if !errors.Is(err, employeeout.ErrEmployeeNotFound) {
@@ -112,6 +120,7 @@ func (u *inviteEmployeeUsecase) Execute(
 		if err != nil {
 			return err
 		}
+		tokenHashValue = tokenHash.Value()
 		invitation, err = employeedomain.NewInvitation(
 			invitationID,
 			tenantID,
@@ -125,23 +134,25 @@ func (u *inviteEmployeeUsecase) Execute(
 			return err
 		}
 
-		if err := u.d.Employees.Save(txctx, employee); err != nil {
+		if err := u.d.Invitations.Save(txctx, invitation); err != nil {
 			return err
 		}
-		return u.d.Invitations.Save(txctx, invitation)
+		return u.d.Employees.Save(txctx, employee)
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	if err := u.d.Sender.SendInvitation(ctx, email.Value(), rawToken, invitation.ExpiresAt()); err != nil {
+	if err := u.d.Sender.SendInvitation(
+		ctx,
+		invitation.ID(),
+		invitation.TenantID(),
+		email.Value(),
+		rawToken,
+		tokenHashValue,
+		invitation.ExpiresAt(),
+	); err != nil {
 		u.d.markInvitationFailedBestEffort(ctx, invitation, invitation.ID())
-		return nil, err
-	}
-	if err := u.d.markInvitationDelivered(ctx, invitation); err != nil {
-		u.d.Logger.WarnContext(ctx, "mark invitation delivered",
-			"invitation_id", invitation.ID(),
-			"error.message", err.Error())
 		return nil, err
 	}
 
@@ -151,6 +162,25 @@ func (u *inviteEmployeeUsecase) Execute(
 		EmployeeID:   employee.ID(),
 		ExpiresAt:    invitation.ExpiresAt(),
 	}, nil
+}
+
+// ensureEmailNotAlreadyInvited rejects an invitation when an employee with the
+// same email already exists in tenantID, whether their invitation is still
+// outstanding or has already been accepted.
+func (u *inviteEmployeeUsecase) ensureEmailNotAlreadyInvited(
+	ctx context.Context,
+	tenantID string,
+	email *shareddomain.Email,
+) error {
+	_, err := u.d.Employees.FindByEmail(ctx, tenantID, email.Value())
+	switch {
+	case err == nil:
+		return employeedomain.ErrEmployeeEmailAlreadyExists
+	case errors.Is(err, employeeout.ErrEmployeeNotFound):
+		return nil
+	default:
+		return err
+	}
 }
 
 func (u *inviteEmployeeUsecase) authorizeInviter(

@@ -80,19 +80,25 @@ func TestInvitationStatusCanTransitionTo(t *testing.T) {
 	allowed := map[InvitationStatus]map[InvitationStatus]bool{
 		InvitationStatusPending: {
 			InvitationStatusDelivered: true,
+			InvitationStatusAccepted:  true,
 			InvitationStatusRevoked:   true,
 			InvitationStatusExpired:   true,
 			InvitationStatusFailed:    true,
 		},
 		InvitationStatusDelivered: {
+			InvitationStatusPending:  true,
 			InvitationStatusAccepted: true,
 			InvitationStatusRevoked:  true,
 			InvitationStatusExpired:  true,
 		},
 		InvitationStatusFailed: {
+			InvitationStatusPending:  true,
 			InvitationStatusDelivered: true,
 			InvitationStatusRevoked:   true,
 			InvitationStatusExpired:   true,
+		},
+		InvitationStatusExpired: {
+			InvitationStatusPending: true,
 		},
 	}
 
@@ -374,9 +380,9 @@ func TestInvitationLifecycle(t *testing.T) {
 			t.Fatalf("newInvitation: %v", err)
 		}
 
-		// Cannot accept before delivery.
-		if err := inv.Accept(time.Now().UTC()); !errors.Is(err, ErrInvalidInvitationStatusTransition) {
-			t.Fatalf("Accept from PENDING error = %v, want %v", err, ErrInvalidInvitationStatusTransition)
+		// A queued message may reach the invitee before its delivery status update commits.
+		if !inv.CanAccept(time.Now().UTC()) {
+			t.Fatal("pending invitation should accept while delivery status is being recorded")
 		}
 
 		if err := inv.MarkFailed(); err != nil {
@@ -498,6 +504,27 @@ func TestInvitationLifecycle(t *testing.T) {
 		}
 		if err := inv.Accept(inv.ExpiresAt()); !errors.Is(err, ErrInvitationExpired) {
 			t.Fatalf("Accept after Expire error = %v, want %v", err, ErrInvitationExpired)
+		}
+	})
+
+	t.Run("expired invitation can be reissued", func(t *testing.T) {
+		inv, err := validInvitationArgs(t).newInvitation()
+		if err != nil {
+			t.Fatalf("newInvitation: %v", err)
+		}
+		if err := inv.Expire(inv.ExpiresAt()); err != nil {
+			t.Fatalf("Expire: %v", err)
+		}
+		newHash, err := NewInvitationTokenHash("new-token-hash")
+		if err != nil {
+			t.Fatalf("NewInvitationTokenHash: %v", err)
+		}
+		now := time.Now().UTC()
+		if err := inv.ReissueToken(newHash, now.Add(time.Hour), now); err != nil {
+			t.Fatalf("ReissueToken: %v", err)
+		}
+		if inv.Status() != InvitationStatusPending || !inv.MatchesTokenHash(newHash) {
+			t.Fatalf("reissued invitation state = (%q, %v), want PENDING and matching token", inv.Status(), inv.MatchesTokenHash(newHash))
 		}
 	})
 }

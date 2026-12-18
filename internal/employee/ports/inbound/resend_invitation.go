@@ -35,9 +35,8 @@ type ResendInvitationResponse struct {
 // ─────────────────────────────────────────────────────────────
 
 // ResendInvitationUseCase re-issues the invitation token and re-queues the
-// invitation email. It must only operate on invitations that are still
-// actionable (pending, delivered, or failed) and belong to the caller's
-// tenant. Accepted, revoked, and expired invitations must be rejected.
+// invitation email. It operates on actionable invitations, including expired
+// ones, and rejects accepted or revoked invitations.
 type ResendInvitationUseCase interface {
 	Execute(ctx context.Context, req ResendInvitationRequest) (*ResendInvitationResponse, error)
 }
