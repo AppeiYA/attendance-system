@@ -121,13 +121,14 @@ func (h *Handler) invite(c *gin.Context) {
 }
 
 func (h *Handler) resend(c *gin.Context) {
-	tenantID, ok := h.inviterContext(c)
+	tenantID, membershipID, ok := h.inviterContext(c)
 	if !ok {
 		return
 	}
 	result, err := h.portIn.ResendInvitation.Execute(c.Request.Context(), employeein.ResendInvitationRequest{
-		TenantID:     tenantID.String(),
-		InvitationID: c.Param("invitationID"),
+		TenantID:              tenantID.String(),
+		InvitedByMembershipID: membershipID,
+		InvitationID:          c.Param("invitationID"),
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -137,13 +138,14 @@ func (h *Handler) resend(c *gin.Context) {
 }
 
 func (h *Handler) revoke(c *gin.Context) {
-	tenantID, ok := h.inviterContext(c)
+	tenantID, membershipID, ok := h.inviterContext(c)
 	if !ok {
 		return
 	}
 	if err := h.portIn.RevokeInvitation.Execute(c.Request.Context(), employeein.RevokeInvitationRequest{
-		TenantID:     tenantID.String(),
-		InvitationID: c.Param("invitationID"),
+		TenantID:              tenantID.String(),
+		InvitedByMembershipID: membershipID,
+		InvitationID:          c.Param("invitationID"),
 	}); err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -171,25 +173,25 @@ func (h *Handler) accept(c *gin.Context) {
 	response.Success(c, "employee invitation accepted", http.StatusOK, result)
 }
 
-func (h *Handler) inviterContext(c *gin.Context) (uuid.UUID, bool) {
+func (h *Handler) inviterContext(c *gin.Context) (uuid.UUID, string, bool) {
 	userID, ok := authcontext.GetUserID(c)
 	if !ok {
 		response.Error(c, "unauthorized", http.StatusUnauthorized, nil)
-		return uuid.Nil, false
+		return uuid.Nil, "", false
 	}
 	tenantID, ok := tenantctx.FromContext(c.Request.Context())
 	if !ok {
 		response.Error(c, "tenant context is required", http.StatusForbidden, nil)
-		return uuid.Nil, false
+		return uuid.Nil, "", false
 	}
 	membership, err := h.memberships.GetMembership(c.Request.Context(), userID, tenantID)
 	if err != nil {
 		response.ErrorFrom(c, err)
-		return uuid.Nil, false
+		return uuid.Nil, "", false
 	}
 	if membership == nil || !membership.IsActive() || !membership.Role().CanManage() {
 		response.Error(c, "membership is not allowed to manage invitations", http.StatusForbidden, nil)
-		return uuid.Nil, false
+		return uuid.Nil, "", false
 	}
-	return tenantID, true
+	return tenantID, membership.ID(), true
 }

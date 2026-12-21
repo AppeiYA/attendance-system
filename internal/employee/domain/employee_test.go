@@ -31,7 +31,7 @@ func TestNewEmployeeCode(t *testing.T) {
 		{name: "maximum length", value: strings.Repeat("A", 20), want: strings.Repeat("A", 20)},
 		{name: "empty", value: "", wantErr: ErrEmptyEmployeeCode},
 		{name: "whitespace only", value: "   \t ", wantErr: ErrEmptyEmployeeCode},
-		{name: "too short", value: "A1", wantErr: ErrInvalidEmployeeCode},
+		{name: "too short", value: "A1", wantErr: ErrEmployeeCodeTooShort},
 		{name: "too long", value: strings.Repeat("A", 21), wantErr: ErrInvalidEmployeeCode},
 		{name: "leading hyphen", value: "-EMP01", wantErr: ErrInvalidEmployeeCode},
 		{name: "invalid characters", value: "EMP_001", wantErr: ErrInvalidEmployeeCode},
@@ -116,6 +116,12 @@ func TestNewJobTitle(t *testing.T) {
 	var nilTitle *JobTitle
 	if nilTitle.Value() != "" || !nilTitle.IsZero() {
 		t.Error("nil JobTitle must return empty value and IsZero=true")
+	}
+	titleA, _ := NewJobTitle("Software Engineer")
+	titleB, _ := NewJobTitle("  Software Engineer  ")
+	titleC, _ := NewJobTitle("Product Manager")
+	if !titleA.Equals(titleB) || titleA.Equals(titleC) || titleA.Equals(nil) || !nilTitle.Equals(nil) {
+		t.Error("JobTitle.Equals() returned unexpected result")
 	}
 }
 
@@ -244,7 +250,7 @@ func validEmployeeArgs(t *testing.T) employeeArgs {
 		employeeCode:        code,
 		jobTitle:            title,
 		employmentType:      EmploymentTypeFullTime,
-		employmentStartDate: time.Date(2025, time.January, 15, 9, 0, 0, 0, time.FixedZone("WAT", 3600)),
+		employmentStartDate: time.Now().UTC().Add(24 * time.Hour),
 		workMode:            WorkModeHybrid,
 		status:              EmployeeStatusInvited,
 	}
@@ -366,6 +372,7 @@ func TestNewEmployeeValidation(t *testing.T) {
 		{name: "zero job title", mutate: func(a *employeeArgs) { a.jobTitle = &JobTitle{} }, wantErr: ErrInvalidJobTitle},
 		{name: "invalid employment type", mutate: func(a *employeeArgs) { a.employmentType = "GIG" }, wantErr: ErrInvalidEmploymentType},
 		{name: "zero start date", mutate: func(a *employeeArgs) { a.employmentStartDate = time.Time{} }, wantErr: ErrInvalidEmploymentStartDate},
+		{name: "past start date", mutate: func(a *employeeArgs) { a.employmentStartDate = time.Now().Add(-time.Hour) }, wantErr: ErrEmploymentStartDateNotFuture},
 		{name: "invalid work mode", mutate: func(a *employeeArgs) { a.workMode = "SPACE" }, wantErr: ErrInvalidWorkMode},
 		{name: "invalid status", mutate: func(a *employeeArgs) { a.status = "ARCHIVED" }, wantErr: ErrInvalidEmployeeStatus},
 	}
@@ -469,7 +476,7 @@ func TestReconstituteEmployeeValidation(t *testing.T) {
 		{name: "invalid branch", mutate: func(a []any) { a[3] = "bad" }, wantErr: ErrInvalidBranchID},
 		{name: "invalid department", mutate: func(a []any) { a[4] = "bad" }, wantErr: ErrInvalidDepartmentID},
 		{name: "self manager", mutate: func(a []any) { a[5] = testEmployeeID }, wantErr: ErrEmployeeCannotManageSelf},
-		{name: "invalid code", mutate: func(a []any) { a[6] = "!" }, wantErr: ErrInvalidEmployeeCode},
+		{name: "invalid code", mutate: func(a []any) { a[6] = "A_1" }, wantErr: ErrInvalidEmployeeCode},
 		{name: "empty title", mutate: func(a []any) { a[7] = "" }, wantErr: ErrInvalidJobTitle},
 		{name: "invalid employment type", mutate: func(a []any) { a[8] = "UNKNOWN" }, wantErr: ErrInvalidEmploymentType},
 		{name: "zero start date", mutate: func(a []any) { a[9] = time.Time{} }, wantErr: ErrInvalidEmploymentStartDate},

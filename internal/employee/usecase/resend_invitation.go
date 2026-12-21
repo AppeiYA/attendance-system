@@ -23,6 +23,9 @@ func (u *resendInvitationUsecase) Execute(
 	if err != nil {
 		return nil, err
 	}
+	if err := u.d.authorizeInviter(ctx, tenantID, req.InvitedByMembershipID); err != nil {
+		return nil, err
+	}
 	if req.InvitationID == "" {
 		return nil, employeeout.ErrInvitationNotFound
 	}

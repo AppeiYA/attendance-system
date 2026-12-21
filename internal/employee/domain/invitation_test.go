@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,9 @@ func TestNewInvitationTokenHash(t *testing.T) {
 		t.Error("IsZero() = true, want false")
 	}
 
-	for _, invalid := range []string{"", "   \t "} {
+	for _, invalid := range []string{
+		"", "   \t ", "short", strings.Repeat("a", 63), strings.Repeat("A", 64), strings.Repeat("g", 64),
+	} {
 		got, err := NewInvitationTokenHash(invalid)
 		if !errors.Is(err, ErrInvalidInvitationTokenHash) {
 			t.Fatalf("NewInvitationTokenHash(%q) error = %v, want %v", invalid, err, ErrInvalidInvitationTokenHash)
@@ -43,7 +46,7 @@ func TestNewInvitationTokenHash(t *testing.T) {
 	}
 
 	sameHash, _ := NewInvitationTokenHash(testTokenHashValue)
-	otherHash, _ := NewInvitationTokenHash("different-hash")
+	otherHash, _ := NewInvitationTokenHash(strings.Repeat("a", 64))
 	if !hash.Equals(sameHash) || hash.Equals(otherHash) || hash.Equals(nil) || !nilHash.Equals(nil) {
 		t.Error("InvitationTokenHash.Equals() returned unexpected result")
 	}
@@ -92,7 +95,7 @@ func TestInvitationStatusCanTransitionTo(t *testing.T) {
 			InvitationStatusExpired:  true,
 		},
 		InvitationStatusFailed: {
-			InvitationStatusPending:  true,
+			InvitationStatusPending:   true,
 			InvitationStatusDelivered: true,
 			InvitationStatusRevoked:   true,
 			InvitationStatusExpired:   true,
@@ -205,6 +208,9 @@ func TestNewInvitation(t *testing.T) {
 	if inv.CreatedAt().Before(before) || inv.CreatedAt().After(after) {
 		t.Errorf("CreatedAt() = %v, want between %v and %v", inv.CreatedAt(), before, after)
 	}
+	if !inv.CreatedAt().Equal(inv.UpdatedAt()) {
+		t.Errorf("UpdatedAt() = %v, want creation time %v", inv.UpdatedAt(), inv.CreatedAt())
+	}
 }
 
 func TestNewInvitationValidation(t *testing.T) {
@@ -247,6 +253,7 @@ func TestReconstituteInvitation(t *testing.T) {
 	createdAt := time.Date(2025, time.March, 1, 9, 0, 0, 0, time.FixedZone("WAT", 3600))
 	expiresAt := createdAt.Add(48 * time.Hour)
 	acceptedAt := createdAt.Add(2 * time.Hour)
+	updatedAt := createdAt.Add(3 * time.Hour)
 
 	inv, err := ReconstituteInvitation(
 		testInvitationID,
@@ -260,6 +267,7 @@ func TestReconstituteInvitation(t *testing.T) {
 		&acceptedAt,
 		nil,
 		createdAt,
+		updatedAt,
 	)
 	if err != nil {
 		t.Fatalf("ReconstituteInvitation() unexpected error = %v", err)
@@ -267,6 +275,9 @@ func TestReconstituteInvitation(t *testing.T) {
 
 	if inv.Status() != InvitationStatusAccepted {
 		t.Errorf("Status() = %q, want ACCEPTED", inv.Status())
+	}
+	if !inv.UpdatedAt().Equal(updatedAt) || inv.UpdatedAt().Location() != time.UTC {
+		t.Errorf("UpdatedAt() = %v, want %v in UTC", inv.UpdatedAt(), updatedAt.UTC())
 	}
 	if inv.AcceptedAt() == nil || !inv.AcceptedAt().Equal(acceptedAt) || inv.AcceptedAt().Location() != time.UTC {
 		t.Errorf("AcceptedAt() = %v, want %v in UTC", inv.AcceptedAt(), acceptedAt.UTC())
@@ -282,6 +293,7 @@ func TestReconstituteInvitation(t *testing.T) {
 func TestReconstituteInvitationValidation(t *testing.T) {
 	createdAt := time.Date(2025, time.March, 1, 9, 0, 0, 0, time.UTC)
 	expiresAt := createdAt.Add(48 * time.Hour)
+	updatedAt := createdAt.Add(time.Minute)
 	ts := createdAt.Add(time.Hour)
 
 	newArgs := func() []any {
@@ -297,6 +309,7 @@ func TestReconstituteInvitationValidation(t *testing.T) {
 			(*time.Time)(nil),
 			(*time.Time)(nil),
 			createdAt,
+			updatedAt,
 		}
 	}
 
@@ -362,6 +375,7 @@ func TestReconstituteInvitationValidation(t *testing.T) {
 				args[8].(*time.Time),
 				args[9].(*time.Time),
 				args[10].(time.Time),
+				args[11].(time.Time),
 			)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ReconstituteInvitation() error = %v, want %v", err, tt.wantErr)
@@ -485,7 +499,7 @@ func TestInvitationLifecycle(t *testing.T) {
 		}
 
 		sameHash, _ := NewInvitationTokenHash(testTokenHashValue)
-		wrongHash, _ := NewInvitationTokenHash("wrong")
+		wrongHash, _ := NewInvitationTokenHash(strings.Repeat("b", 64))
 		if !inv.MatchesTokenHash(sameHash) || inv.MatchesTokenHash(wrongHash) || inv.MatchesTokenHash(nil) {
 			t.Error("MatchesTokenHash() returned unexpected result")
 		}
@@ -515,13 +529,16 @@ func TestInvitationLifecycle(t *testing.T) {
 		if err := inv.Expire(inv.ExpiresAt()); err != nil {
 			t.Fatalf("Expire: %v", err)
 		}
-		newHash, err := NewInvitationTokenHash("new-token-hash")
+		newHash, err := NewInvitationTokenHash(strings.Repeat("c", 64))
 		if err != nil {
 			t.Fatalf("NewInvitationTokenHash: %v", err)
 		}
 		now := time.Now().UTC()
 		if err := inv.ReissueToken(newHash, now.Add(time.Hour), now); err != nil {
 			t.Fatalf("ReissueToken: %v", err)
+		}
+		if !inv.UpdatedAt().Equal(now) {
+			t.Fatalf("UpdatedAt() = %v, want reissue timestamp %v", inv.UpdatedAt(), now)
 		}
 		if inv.Status() != InvitationStatusPending || !inv.MatchesTokenHash(newHash) {
 			t.Fatalf("reissued invitation state = (%q, %v), want PENDING and matching token", inv.Status(), inv.MatchesTokenHash(newHash))

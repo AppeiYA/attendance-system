@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	ErrEmptyEmployeeCode   = customerrors.NewBadRequestError("Employee code cannot be empty")
-	ErrInvalidEmployeeCode = customerrors.NewBadRequestError("Invalid employee code format")
+	ErrEmptyEmployeeCode     = customerrors.NewBadRequestError("Employee code cannot be empty")
+	ErrEmployeeCodeTooShort  = customerrors.NewBadRequestError("Employee code must be at least 3 characters")
+	ErrInvalidEmployeeCode   = customerrors.NewBadRequestError("Invalid employee code format")
 )
 
 type EmployeeCode struct {
@@ -23,6 +24,9 @@ func NewEmployeeCode(value string) (*EmployeeCode, error) {
 
 	if value == "" {
 		return nil, ErrEmptyEmployeeCode
+	}
+	if len([]rune(value)) < 3 {
+		return nil, ErrEmployeeCodeTooShort
 	}
 
 	if !employeeCodePattern.MatchString(value) {

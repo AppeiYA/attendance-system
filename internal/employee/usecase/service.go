@@ -38,7 +38,7 @@ type Dependencies struct {
 	Sender       employeeout.InvitationSender
 	IDs          employeeout.IDGenerator
 	Transactions employeeout.TransactionManager
-	Accounts     employeeout.InvitationAccountProvisioner
+	Accounts     employeeout.InvitationAccountProvisioner // Required to accept invitations.
 	Logger       *slog.Logger
 }
 
@@ -69,6 +69,9 @@ func newDeps(cfg Config, dependencies Dependencies) (*deps, error) {
 	if dependencies.TokenHasher == nil {
 		return nil, customerrors.NewInternalServerError("employee usecase: invitation token hasher is required")
 	}
+	if _, err := employeedomain.NewInvitationTokenHash(dependencies.TokenHasher.Hash("")); err != nil {
+		return nil, customerrors.NewInternalServerError("employee usecase: invitation token hasher must return a 64-character lowercase hexadecimal hash")
+	}
 	if dependencies.Sender == nil {
 		return nil, customerrors.NewInternalServerError("employee usecase: invitation sender is required")
 	}
@@ -77,6 +80,9 @@ func newDeps(cfg Config, dependencies Dependencies) (*deps, error) {
 	}
 	if dependencies.Transactions == nil {
 		return nil, customerrors.NewInternalServerError("employee usecase: transaction manager is required")
+	}
+	if dependencies.Accounts == nil {
+		return nil, customerrors.NewInternalServerError("employee usecase: invitation account provisioner is required")
 	}
 	d := &deps{cfg: cfg, Dependencies: dependencies}
 	if d.Logger == nil {

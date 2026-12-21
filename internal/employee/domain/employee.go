@@ -19,6 +19,7 @@ var (
 	ErrInvalidManagerID                = customerrors.NewBadRequestError("invalid manager ID")
 	ErrEmployeeCannotManageSelf        = customerrors.NewBadRequestError("employee cannot be their own manager")
 	ErrInvalidEmploymentStartDate      = customerrors.NewBadRequestError("employment start date is required")
+	ErrEmploymentStartDateNotFuture    = customerrors.NewBadRequestError("employment start date must be in the future")
 	ErrInvalidEmployeeStatusTransition = customerrors.NewBadRequestError("invalid employee status transition")
 )
 
@@ -64,6 +65,9 @@ func NewEmployee(
 	}
 	if err := validateEmploymentTerms(jobTitle, employmentType, employmentStartDate, workMode); err != nil {
 		return nil, err
+	}
+	if !employmentStartDate.After(time.Now()) {
+		return nil, ErrEmploymentStartDateNotFuture
 	}
 	if !status.IsValid() {
 		return nil, ErrInvalidEmployeeStatus

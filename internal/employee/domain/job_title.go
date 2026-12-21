@@ -33,3 +33,10 @@ func (j *JobTitle) Value() string {
 func (j *JobTitle) IsZero() bool {
 	return j == nil || j.value == ""
 }
+
+func (j *JobTitle) Equals(other *JobTitle) bool {
+	if j == nil || other == nil {
+		return j == other
+	}
+	return j.value == other.value
+}

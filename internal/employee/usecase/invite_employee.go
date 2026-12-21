@@ -28,7 +28,7 @@ func (u *inviteEmployeeUsecase) Execute(
 	if err != nil {
 		return nil, err
 	}
-	if err := u.authorizeInviter(ctx, tenantID, req.InvitedByMembershipID); err != nil {
+	if err := u.d.authorizeInviter(ctx, tenantID, req.InvitedByMembershipID); err != nil {
 		return nil, err
 	}
 
@@ -183,7 +183,7 @@ func (u *inviteEmployeeUsecase) ensureEmailNotAlreadyInvited(
 	}
 }
 
-func (u *inviteEmployeeUsecase) authorizeInviter(
+func (d *deps) authorizeInviter(
 	ctx context.Context,
 	tenantID,
 	membershipID string,
@@ -191,7 +191,7 @@ func (u *inviteEmployeeUsecase) authorizeInviter(
 	if membershipID == "" {
 		return employeeout.ErrInviterNotAuthorized
 	}
-	membership, err := u.d.Memberships.FindMembershipByID(ctx, membershipID)
+	membership, err := d.Memberships.FindMembershipByID(ctx, membershipID)
 	if err != nil {
 		if errors.Is(err, identityout.ErrMembershipNotFound) {
 			return employeeout.ErrInviterNotAuthorized
@@ -208,7 +208,7 @@ func (u *inviteEmployeeUsecase) authorizeInviter(
 		return employeeout.ErrInviterNotAuthorized
 	}
 
-	inviter, err := u.d.Identity.FindUserByID(ctx, membership.UserID())
+	inviter, err := d.Identity.FindUserByID(ctx, membership.UserID())
 	if err != nil {
 		if errors.Is(err, identityout.ErrUserNotFound) {
 			return employeeout.ErrInviterNotAuthorized

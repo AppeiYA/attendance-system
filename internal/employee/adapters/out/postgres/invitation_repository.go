@@ -11,11 +11,12 @@ import (
 	employeeout "github.com/AppeiYA/attendance-system/internal/employee/ports/outbound"
 	appdb "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/db"
 	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
 const invitationColumns = `id, tenant_id, membership_id, invited_by, email,
-	token_hash, status, expires_at, accepted_at, revoked_at, created_at`
+	token_hash, status, expires_at, accepted_at, revoked_at, created_at, updated_at`
 
 type InvitationRepository struct {
 	repository       appdb.Repository
@@ -45,7 +46,7 @@ func (r *InvitationRepository) Save(
 	_, err = executor.ExecContext(
 		ctx,
 		`INSERT INTO employee_invitations (`+invitationColumns+`)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 		invitation.ID(),
 		invitation.TenantID(),
 		invitation.MembershipID(),
@@ -57,6 +58,7 @@ func (r *InvitationRepository) Save(
 		invitation.AcceptedAt(),
 		invitation.RevokedAt(),
 		invitation.CreatedAt(),
+		invitation.UpdatedAt(),
 	)
 	return mapInvitationWriteError(err)
 }
@@ -71,7 +73,7 @@ func (r *InvitationRepository) ExpirePendingByEmail(
 		return err
 	}
 	_, err = executor.ExecContext(ctx, `UPDATE employee_invitations
-		SET status = 'EXPIRED'
+		SET status = 'EXPIRED', updated_at = $3
 		WHERE tenant_id = $1 AND lower(email) = lower($2)
 		  AND status IN ('PENDING', 'DELIVERED') AND expires_at <= $3`,
 		tenantID, email, now.UTC())
@@ -91,18 +93,40 @@ func (r *InvitationRepository) FindByTokenHash(
 	ctx context.Context,
 	tokenHash string,
 ) (*employeedomain.Invitation, error) {
+	if executor := r.globalRepository.Executor(ctx); executor != nil {
+		if tx, ok := executor.(*sqlx.Tx); ok {
+			return r.findByTokenHash(ctx, tx, tokenHash)
+		}
+	}
+
+	// set_config is transaction-local, so bootstrap lookups still need their own transaction.
 	tx, err := r.globalRepository.Pool().BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx,
+	invitation, err := r.findByTokenHash(ctx, tx, tokenHash)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return invitation, nil
+}
+
+func (r *InvitationRepository) findByTokenHash(
+	ctx context.Context,
+	executor appdb.Executor,
+	tokenHash string,
+) (*employeedomain.Invitation, error) {
+	if _, err := executor.ExecContext(ctx,
 		`SELECT set_config('app.invitation_token_hash', $1, true)`, tokenHash); err != nil {
 		return nil, err
 	}
 	var model invitationModel
-	if err := tx.GetContext(ctx, &model,
+	if err := executor.GetContext(ctx, &model,
 		`SELECT `+invitationColumns+` FROM employee_invitations WHERE token_hash = $1`,
 		tokenHash); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -112,9 +136,6 @@ func (r *InvitationRepository) FindByTokenHash(
 	}
 	invitation, err := model.toDomain()
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return invitation, nil
@@ -130,7 +151,7 @@ func (r *InvitationRepository) Update(
 	}
 	result, err := executor.ExecContext(ctx, `UPDATE employee_invitations
 		SET invited_by=$3, email=$4, token_hash=$5, status=$6, expires_at=$7,
-		    accepted_at=$8, revoked_at=$9
+		    accepted_at=$8, revoked_at=$9, updated_at=$10
 		WHERE tenant_id=$1 AND id=$2`,
 		invitation.TenantID(),
 		invitation.ID(),
@@ -141,6 +162,7 @@ func (r *InvitationRepository) Update(
 		invitation.ExpiresAt(),
 		invitation.AcceptedAt(),
 		invitation.RevokedAt(),
+		invitation.UpdatedAt(),
 	)
 	if err != nil {
 		return mapInvitationWriteError(err)
@@ -171,7 +193,7 @@ func (r *InvitationRepository) UpdateDeliveryStatus(
 		return err
 	}
 	_, err = executor.ExecContext(ctx, `UPDATE employee_invitations
-		SET status = $5
+		SET status = $5, updated_at = $4
 		WHERE tenant_id = $1 AND id = $2 AND token_hash = $3
 		  AND status IN ('PENDING', 'DELIVERED', 'FAILED')
 		  AND (($5 = 'EXPIRED' AND expires_at <= $4)
@@ -259,6 +281,7 @@ type invitationModel struct {
 	AcceptedAt   *time.Time `db:"accepted_at"`
 	RevokedAt    *time.Time `db:"revoked_at"`
 	CreatedAt    time.Time  `db:"created_at"`
+	UpdatedAt    time.Time  `db:"updated_at"`
 }
 
 func (m invitationModel) toDomain() (*employeedomain.Invitation, error) {
@@ -274,6 +297,7 @@ func (m invitationModel) toDomain() (*employeedomain.Invitation, error) {
 		m.AcceptedAt,
 		m.RevokedAt,
 		m.CreatedAt,
+		m.UpdatedAt,
 	)
 }
 

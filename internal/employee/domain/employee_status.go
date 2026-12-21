@@ -35,17 +35,14 @@ func (s EmployeeStatus) CanTransitionTo(target EmployeeStatus) bool {
 	if s == target {
 		return true
 	}
-	if target == EmployeeStatusDeactivated {
-		return true
-	}
 
 	switch s {
 	case EmployeeStatusInvited:
-		return target == EmployeeStatusActive
+		return target == EmployeeStatusActive || target == EmployeeStatusDeactivated
 	case EmployeeStatusActive:
-		return target == EmployeeStatusOnLeave || target == EmployeeStatusSuspended
+		return target == EmployeeStatusOnLeave || target == EmployeeStatusSuspended || target == EmployeeStatusDeactivated
 	case EmployeeStatusOnLeave, EmployeeStatusSuspended:
-		return target == EmployeeStatusActive
+		return target == EmployeeStatusActive || target == EmployeeStatusDeactivated
 	case EmployeeStatusDeactivated:
 		return false
 	default:

@@ -17,6 +17,8 @@ type ResendInvitationRequest struct {
 	// TenantID is the tenant that owns the invitation.
 	// Set by the HTTP handler from the authenticated session.
 	TenantID string
+	// InvitedByMembershipID identifies the authenticated manager requesting the resend.
+	InvitedByMembershipID string
 
 	// InvitationID identifies the invitation to resend.
 	InvitationID string

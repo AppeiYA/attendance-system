@@ -34,6 +34,7 @@ type Invitation struct {
 	acceptedAt   *time.Time
 	revokedAt    *time.Time
 	createdAt    time.Time
+	updatedAt    time.Time
 }
 
 func NewInvitation(
@@ -70,6 +71,7 @@ func NewInvitation(
 		status:       InvitationStatusPending,
 		expiresAt:    expiresAt.UTC(),
 		createdAt:    now,
+		updatedAt:    now,
 	}, nil
 }
 
@@ -86,7 +88,8 @@ func ReconstituteInvitation(
 	expiresAt time.Time,
 	acceptedAt,
 	revokedAt *time.Time,
-	createdAt time.Time,
+	createdAt,
+	updatedAt time.Time,
 ) (*Invitation, error) {
 	if err := validateInvitationIdentity(id, tenantID, membershipID, invitedBy); err != nil {
 		return nil, err
@@ -123,6 +126,7 @@ func ReconstituteInvitation(
 		acceptedAt:   cloneUTCTimePtr(acceptedAt),
 		revokedAt:    cloneUTCTimePtr(revokedAt),
 		createdAt:    createdAt.UTC(),
+		updatedAt:    updatedAt.UTC(),
 	}, nil
 }
 
@@ -212,6 +216,10 @@ func (i *Invitation) CreatedAt() time.Time {
 	return i.createdAt
 }
 
+func (i *Invitation) UpdatedAt() time.Time {
+	return i.updatedAt
+}
+
 func (i *Invitation) IsExpired(now time.Time) bool {
 	return !i.expiresAt.After(now.UTC())
 }
@@ -233,6 +241,7 @@ func (i *Invitation) MarkDelivered() error {
 		return ErrInvalidInvitationStatusTransition
 	}
 	i.status = InvitationStatusDelivered
+	i.touch(time.Now())
 	return nil
 }
 
@@ -245,6 +254,7 @@ func (i *Invitation) MarkFailed() error {
 		return ErrInvalidInvitationStatusTransition
 	}
 	i.status = InvitationStatusFailed
+	i.touch(time.Now())
 	return nil
 }
 
@@ -274,6 +284,7 @@ func (i *Invitation) ReissueToken(tokenHash *InvitationTokenHash, expiresAt, at 
 	i.tokenHash = tokenHash
 	i.expiresAt = expiresAt.UTC()
 	i.status = InvitationStatusPending
+	i.touch(at)
 	return nil
 }
 
@@ -300,6 +311,7 @@ func (i *Invitation) Accept(at time.Time) error {
 	acceptedAt := at.UTC()
 	i.status = InvitationStatusAccepted
 	i.acceptedAt = &acceptedAt
+	i.touch(at)
 	return nil
 }
 
@@ -315,6 +327,7 @@ func (i *Invitation) Revoke(at time.Time) error {
 	revokedAt := at.UTC()
 	i.status = InvitationStatusRevoked
 	i.revokedAt = &revokedAt
+	i.touch(at)
 	return nil
 }
 
@@ -331,5 +344,10 @@ func (i *Invitation) Expire(at time.Time) error {
 	}
 
 	i.status = InvitationStatusExpired
+	i.touch(at)
 	return nil
+}
+
+func (i *Invitation) touch(at time.Time) {
+	i.updatedAt = at.UTC()
 }

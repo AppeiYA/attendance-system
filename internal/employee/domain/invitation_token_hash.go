@@ -19,8 +19,13 @@ type InvitationTokenHash struct {
 
 func NewInvitationTokenHash(value string) (*InvitationTokenHash, error) {
 	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
+	if len(trimmed) != 64 {
 		return nil, ErrInvalidInvitationTokenHash
+	}
+	for _, char := range trimmed {
+		if !('0' <= char && char <= '9') && !('a' <= char && char <= 'f') {
+			return nil, ErrInvalidInvitationTokenHash
+		}
 	}
 	return &InvitationTokenHash{value: trimmed}, nil
 }

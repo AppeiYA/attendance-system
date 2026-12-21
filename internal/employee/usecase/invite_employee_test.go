@@ -2,6 +2,8 @@ package usecase_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"testing"
@@ -51,6 +53,7 @@ func newInviteFixture(t *testing.T) *inviteFixture {
 			Sender:       sender,
 			IDs:          ids,
 			Transactions: &fakeTransactionManager{},
+			Accounts:     &fakeAccountProvisioner{},
 		},
 	)
 	if err != nil {
@@ -62,6 +65,41 @@ func newInviteFixture(t *testing.T) *inviteFixture {
 		invitations: invitations,
 		employees:   employees,
 		sender:      sender,
+	}
+}
+
+func TestEmployeeUsecaseRequiresInvitationAccountProvisioner(t *testing.T) {
+	_, err := employeeusecase.New(employeeusecase.Config{}, employeeusecase.Dependencies{
+		Employees:    &fakeEmployeeRepository{},
+		Invitations:  &fakeInvitationRepository{},
+		Memberships:  &fakeMembershipReader{},
+		Identity:     &fakeIdentityReader{t: t},
+		Tokens:       &fakeTokenGenerator{},
+		TokenHasher:  fakeTokenHasher{},
+		Sender:       &fakeSender{},
+		IDs:          &fakeIDGenerator{},
+		Transactions: &fakeTransactionManager{},
+	})
+	if err == nil {
+		t.Fatal("employeeusecase.New() succeeded without an invitation account provisioner")
+	}
+}
+
+func TestEmployeeUsecaseRejectsInvalidInvitationTokenHasherOutput(t *testing.T) {
+	_, err := employeeusecase.New(employeeusecase.Config{}, employeeusecase.Dependencies{
+		Employees:    &fakeEmployeeRepository{},
+		Invitations:  &fakeInvitationRepository{},
+		Memberships:  &fakeMembershipReader{},
+		Identity:     &fakeIdentityReader{t: t},
+		Tokens:       &fakeTokenGenerator{},
+		TokenHasher:  malformedTokenHasher{},
+		Sender:       &fakeSender{},
+		IDs:          &fakeIDGenerator{},
+		Transactions: &fakeTransactionManager{},
+		Accounts:     &fakeAccountProvisioner{},
+	})
+	if err == nil {
+		t.Fatal("employeeusecase.New() succeeded with an invalid invitation token hash format")
 	}
 }
 
@@ -237,8 +275,9 @@ func TestResendInvitationLeavesReissuedInvitationPendingAfterEnqueue(t *testing.
 	}
 
 	response, err := fixture.portIn.ResendInvitation.Execute(context.Background(), employeein.ResendInvitationRequest{
-		TenantID:     ifTestTenantID,
-		InvitationID: invitation.ID(),
+		TenantID:              ifTestTenantID,
+		InvitedByMembershipID: ifTestAdminMemID,
+		InvitationID:          invitation.ID(),
 	})
 	if err != nil {
 		t.Fatalf("ResendInvitation: %v", err)
@@ -249,6 +288,44 @@ func TestResendInvitationLeavesReissuedInvitationPendingAfterEnqueue(t *testing.
 	if fixture.invitations.persistedStatus != employeedomain.InvitationStatusPending ||
 		invitation.Status() != employeedomain.InvitationStatusPending {
 		t.Fatalf("reissued invitation status = %q, want PENDING", invitation.Status())
+	}
+}
+
+func TestResendInvitationRequiresAuthorizedInviter(t *testing.T) {
+	fixture := newInviteFixture(t)
+	if _, err := fixture.portIn.InviteEmployee.Execute(context.Background(), validInviteRequest()); err != nil {
+		t.Fatalf("InviteEmployee: %v", err)
+	}
+	invitation := fixture.invitations.items[0]
+
+	_, err := fixture.portIn.ResendInvitation.Execute(context.Background(), employeein.ResendInvitationRequest{
+		TenantID:     ifTestTenantID,
+		InvitationID: invitation.ID(),
+	})
+	if !errors.Is(err, employeeout.ErrInviterNotAuthorized) {
+		t.Fatalf("ResendInvitation error = %v, want %v", err, employeeout.ErrInviterNotAuthorized)
+	}
+	if fixture.invitations.updateCalls != 0 || fixture.sender.calls != 1 {
+		t.Fatalf("unauthorized resend caused side effects: updates=%d sender calls=%d", fixture.invitations.updateCalls, fixture.sender.calls)
+	}
+}
+
+func TestRevokeInvitationRequiresAuthorizedInviter(t *testing.T) {
+	fixture := newInviteFixture(t)
+	if _, err := fixture.portIn.InviteEmployee.Execute(context.Background(), validInviteRequest()); err != nil {
+		t.Fatalf("InviteEmployee: %v", err)
+	}
+	invitation := fixture.invitations.items[0]
+
+	err := fixture.portIn.RevokeInvitation.Execute(context.Background(), employeein.RevokeInvitationRequest{
+		TenantID:     ifTestTenantID,
+		InvitationID: invitation.ID(),
+	})
+	if !errors.Is(err, employeeout.ErrInviterNotAuthorized) {
+		t.Fatalf("RevokeInvitation error = %v, want %v", err, employeeout.ErrInviterNotAuthorized)
+	}
+	if fixture.invitations.updateCalls != 0 || invitation.Status() != employeedomain.InvitationStatusPending {
+		t.Fatalf("unauthorized revoke caused side effects: updates=%d status=%q", fixture.invitations.updateCalls, invitation.Status())
 	}
 }
 
@@ -278,7 +355,7 @@ func TestInvitationDeliveryStatusUpdatesOnlyCurrentTokenAttempt(t *testing.T) {
 		t.Fatalf("persisted status = %q, want DELIVERED", fixture.invitations.persistedStatus)
 	}
 
-	newTokenHash, err := employeedomain.NewInvitationTokenHash("new-token-hash")
+	newTokenHash, err := employeedomain.NewInvitationTokenHash(fmt.Sprintf("%064x", 1))
 	if err != nil {
 		t.Fatalf("NewInvitationTokenHash: %v", err)
 	}
@@ -465,12 +542,23 @@ func (g *fakeTokenGenerator) Generate() (string, error) {
 
 type fakeTokenHasher struct{}
 
-func (fakeTokenHasher) Hash(token string) string {
-	return "hash-" + token
+type malformedTokenHasher struct{}
+
+func (malformedTokenHasher) Hash(string) string {
+	return "prefixed-hmac-value"
 }
 
-func (fakeTokenHasher) Verify(storedHash, candidate string) bool {
-	return storedHash == "hash-"+candidate
+func (malformedTokenHasher) Verify(string, string) bool {
+	return false
+}
+
+func (fakeTokenHasher) Hash(token string) string {
+	hash := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(hash[:])
+}
+
+func (hasher fakeTokenHasher) Verify(storedHash, candidate string) bool {
+	return storedHash == hasher.Hash(candidate)
 }
 
 type fakeSender struct {
@@ -479,6 +567,12 @@ type fakeSender struct {
 
 func (s *fakeSender) SendInvitation(context.Context, string, string, string, string, string, time.Time) error {
 	s.calls++
+	return nil
+}
+
+type fakeAccountProvisioner struct{}
+
+func (*fakeAccountProvisioner) ProvisionInvitationAccount(context.Context, employeeout.ProvisionInvitationAccountInput) error {
 	return nil
 }
 

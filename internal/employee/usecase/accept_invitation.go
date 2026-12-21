@@ -79,18 +79,16 @@ func (u *acceptInvitationUsecase) Execute(
 			return err
 		}
 
-		if u.d.Accounts != nil {
-			if err := u.d.Accounts.ProvisionInvitationAccount(txctx, employeeout.ProvisionInvitationAccountInput{
-				MembershipID: invitation.MembershipID(),
-				TenantID:     tenantID,
-				Email:        invitation.InvitedEmail().Value(),
-				PhoneNumber:  req.PhoneNumber,
-				FirstName:    req.FirstName,
-				LastName:     req.LastName,
-				Password:     req.Password,
-			}); err != nil {
-				return err
-			}
+		if err := u.d.Accounts.ProvisionInvitationAccount(txctx, employeeout.ProvisionInvitationAccountInput{
+			MembershipID: invitation.MembershipID(),
+			TenantID:     tenantID,
+			Email:        invitation.InvitedEmail().Value(),
+			PhoneNumber:  req.PhoneNumber,
+			FirstName:    req.FirstName,
+			LastName:    req.LastName,
+			Password:     req.Password,
+		}); err != nil {
+			return err
 		}
 
 		if err := invitation.Accept(now); err != nil {

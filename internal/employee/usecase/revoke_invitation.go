@@ -23,6 +23,9 @@ func (u *revokeInvitationUsecase) Execute(
 	if err != nil {
 		return err
 	}
+	if err := u.d.authorizeInviter(ctx, tenantID, req.InvitedByMembershipID); err != nil {
+		return err
+	}
 	if req.InvitationID == "" {
 		return employeeout.ErrInvitationNotFound
 	}

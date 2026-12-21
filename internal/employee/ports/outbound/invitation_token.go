@@ -12,7 +12,7 @@ type InvitationTokenGenerator interface {
 // InvitationTokenHasher derives a deterministic hash from a plaintext token
 // and verifies candidates against stored hashes.
 type InvitationTokenHasher interface {
-	// Hash returns the hex-encoded hash of token.
+	// Hash returns a 64-character lowercase hexadecimal hash of token.
 	Hash(token string) string
 
 	// Verify reports whether candidate produces the same hash as storedHash.
