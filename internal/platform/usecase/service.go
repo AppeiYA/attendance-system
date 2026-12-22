@@ -5,8 +5,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -15,6 +13,7 @@ import (
 	platformin "github.com/AppeiYA/attendance-system/internal/platform/ports/in"
 	platformout "github.com/AppeiYA/attendance-system/internal/platform/ports/out"
 	shareddomain "github.com/AppeiYA/attendance-system/internal/shared/domain"
+	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 )
 
 // Dependencies groups the outbound ports the platform use cases require.
@@ -40,17 +39,17 @@ func newDeps(dependencies Dependencies) (*deps, error) {
 		d.Logger = slog.Default()
 	}
 	if d.Hasher == nil {
-		return nil, errors.New("platform usecase: password hasher is required")
+		return nil, customerrors.NewInternalServerError("platform usecase: password hasher is required")
 	}
 	// A real hash makes the "platform user not found" path spend the same
 	// bcrypt work as a wrong password, so login timing does not reveal which
 	// operator addresses exist. Fail startup rather than silently leaving it empty.
 	hash, err := d.Hasher.HashPassword("timing-equalisation-placeholder")
 	if err != nil {
-		return nil, fmt.Errorf("platform usecase: generate dummy password hash: %w", err)
+		return nil, customerrors.WrapInternalServerError("platform usecase: generate dummy password hash", err)
 	}
 	if hash == "" {
-		return nil, errors.New("platform usecase: dummy password hash is empty")
+		return nil, customerrors.NewInternalServerError("platform usecase: dummy password hash is empty")
 	}
 	d.dummyPasswordHash = hash
 	return d, nil
@@ -103,7 +102,7 @@ func (d *deps) issuePlatformTokens(
 		return nil, err
 	}
 
-	if err := d.Sessions.Create(ctx, platformout.CreateRefreshSession{
+	if _, err := d.Sessions.Create(ctx, platformout.CreateRefreshSession{
 		SessionID: sessionID,
 		UserID:    user.ID(),
 		TenantID:  uuid.Nil,

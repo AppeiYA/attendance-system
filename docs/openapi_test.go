@@ -7,8 +7,8 @@ import (
 )
 
 type openAPIDoc struct {
-	OpenAPI string                       `yaml:"openapi"`
-	Paths   map[string]map[string]any    `yaml:"paths"`
+	OpenAPI string                    `yaml:"openapi"`
+	Paths   map[string]map[string]any `yaml:"paths"`
 }
 
 func TestOpenAPISpecDocumentsAllEndpoints(t *testing.T) {
@@ -21,26 +21,34 @@ func TestOpenAPISpecDocumentsAllEndpoints(t *testing.T) {
 	}
 
 	expected := map[string][]string{
-		"/healthz":                  {"get"},
-		"/auth/register":            {"post"},
-		"/auth/verify-email":        {"post"},
-		"/auth/resend-verification": {"post"},
-		"/auth/login":               {"post"},
-		"/auth/select-tenant":       {"post"},
-		"/auth/refresh":             {"post"},
-		"/auth/logout":              {"post"},
-		"/auth/logout-all":          {"post"},
-		"/auth/forgot-password":     {"post"},
-		"/auth/reset-password":      {"post"},
-		"/auth/change-password":     {"post"},
-		"/me":                       {"get", "patch"},
-		"/me/sessions":              {"get"},
-		"/me/sessions/{sessionID}":  {"delete"},
-		"/platform/auth/login":      {"post"},
-		"/platform/auth/refresh":    {"post"},
-		"/platform/auth/logout":     {"post"},
-		"/platform/auth/me":         {"get"},
-		"/platform/auth/logout-all": {"post"},
+		"/healthz":                               {"get"},
+		"/auth/register":                         {"post"},
+		"/auth/verify-email":                     {"post"},
+		"/auth/resend-verification":              {"post"},
+		"/auth/login":                            {"post"},
+		"/auth/select-tenant":                    {"post"},
+		"/auth/refresh":                          {"post"},
+		"/auth/logout":                           {"post"},
+		"/auth/logout-all":                       {"post"},
+		"/auth/forgot-password":                  {"post"},
+		"/auth/reset-password":                   {"post"},
+		"/auth/change-password":                  {"post"},
+		"/branches":                              {"get", "post"},
+		"/branches/{branchID}":                   {"get", "put"},
+		"/branches/{branchID}/activate":          {"post"},
+		"/branches/{branchID}/deactivate":        {"post"},
+		"/departments":                           {"get", "post"},
+		"/departments/{departmentID}":            {"get", "put"},
+		"/departments/{departmentID}/activate":   {"post"},
+		"/departments/{departmentID}/deactivate": {"post"},
+		"/me":                                    {"get", "patch"},
+		"/me/sessions":                           {"get"},
+		"/me/sessions/{sessionID}":               {"delete"},
+		"/platform/auth/login":                   {"post"},
+		"/platform/auth/refresh":                 {"post"},
+		"/platform/auth/logout":                  {"post"},
+		"/platform/auth/me":                      {"get"},
+		"/platform/auth/logout-all":              {"post"},
 	}
 
 	for path, methods := range expected {

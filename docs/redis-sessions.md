@@ -28,7 +28,7 @@ The examples below use the user namespace. Replace the base with
 
 | Key | Type | Value | TTL |
 |---|---|---|---|
-| `...:token:<sha256>` | hash | `session_id`, `user_id`, `tenant_id`, `auth_version`, `created_at`, `last_used_at`, `user_agent`, `ip` | refresh TTL |
+| `...:token:<sha256>` | hash | `session_id`, `user_id`, `tenant_id`, `auth_version`, `created_at`, `last_used_at`, `last_used_ms`, `user_agent`, `ip` | refresh TTL |
 | `...:session:<session-id>` | string | hash of the session's current refresh token | refresh TTL |
 | `...:user:<user-id>` | set | session IDs belonging to the user | refresh TTL |
 | `...:used:<sha256>` | string | session ID | refresh TTL |
@@ -48,19 +48,32 @@ All operations run as Lua scripts so rotation and revocation are atomic.
 
 A login, tenant selection or platform login:
 
-1. writes the token hash with its session metadata and TTL;
-2. maps `session:<sid>` to the current token hash;
-3. adds the session ID to `user:<uid>`.
+1. enforces the tenant-user active-session cap (see below);
+2. writes the token hash with its session metadata and TTL;
+3. maps `session:<sid>` to the current token hash;
+4. adds the session ID to `user:<uid>`.
 
 Tenant-user sessions record the user's current `auth_version`; platform
 sessions use version zero.
+
+Tenant-user sessions are capped by `MAX_ACTIVE_SESSIONS` (default 5). Before
+the new session is written, the script resolves the user's live sessions,
+prunes set members whose session hash has expired, and evicts the
+least-recently-used session while the count is at or above the cap. Eviction
+writes the usual `used:` marker and removes the token hash, session mapping and
+set member. If the store was already over the cap, it is reduced in the same
+script. Platform sessions pass a cap of zero and are never evicted.
+
+Eviction is silent today. The identity use case returns the evicted session's
+metadata to the caller and carries a `TODO(session-eviction-notification)` to
+notify the user once a notification pipeline exists.
 
 ### Rotate
 
 A refresh reads the old token hash and, in one script:
 
 1. writes the new token hash with the same session ID, auth version and original
-   `created_at`, and a fresh `last_used_at`;
+   `created_at`, and a fresh `last_used_at`/`last_used_ms`;
 2. stores a `used:<old-hash>` marker pointing at the session;
 3. deletes the old token hash;
 4. updates `session:<sid>` to the new hash;
@@ -95,7 +108,8 @@ session belongs to the authenticated user before revoking it.
 `GET /me/sessions` reads the user's session set, resolves each current token
 hash through `session:<sid>`, and returns the metadata that is still present.
 Expired or revoked sessions are skipped. Results are sorted newest first by
-`created_at`. The access token's `sid` claim identifies the current session.
+`created_at` and truncated to `MAX_ACTIVE_SESSIONS`. The access token's `sid`
+claim identifies the current session.
 
 ## TTLs
 

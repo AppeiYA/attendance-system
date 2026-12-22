@@ -2,11 +2,11 @@ package emailadapter
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
 	identityout "github.com/AppeiYA/attendance-system/internal/identity/ports/out"
+	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 )
 
 // NoopSender is the development fallback when no provider is configured. It
@@ -44,5 +44,16 @@ func (s *NoopSender) SendPasswordResetEmail(
 ) error {
 	s.logger.InfoContext(ctx, "password reset email not delivered (noop sender)",
 		slog.Time("expires_at", expiresAt))
-	return errors.New("password reset email delivery is not configured")
+	return customerrors.NewServiceUnavailableError("password reset email delivery is not configured")
+}
+
+func (s *NoopSender) SendInvitationEmail(
+	ctx context.Context,
+	_ string,
+	_ string,
+	expiresAt time.Time,
+) error {
+	s.logger.InfoContext(ctx, "invitation email not delivered (noop sender)",
+		slog.Time("expires_at", expiresAt))
+	return nil
 }

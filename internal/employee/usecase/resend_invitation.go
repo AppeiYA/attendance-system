@@ -1,0 +1,89 @@
+package usecase
+
+import (
+	"context"
+	"time"
+
+	employeedomain "github.com/AppeiYA/attendance-system/internal/employee/domain"
+	employeein "github.com/AppeiYA/attendance-system/internal/employee/ports/inbound"
+	employeeout "github.com/AppeiYA/attendance-system/internal/employee/ports/outbound"
+)
+
+type resendInvitationUsecase struct {
+	d *deps
+}
+
+var _ employeein.ResendInvitationUseCase = (*resendInvitationUsecase)(nil)
+
+func (u *resendInvitationUsecase) Execute(
+	ctx context.Context,
+	req employeein.ResendInvitationRequest,
+) (*employeein.ResendInvitationResponse, error) {
+	ctx, tenantID, err := tenantContext(ctx, req.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if err := u.d.authorizeInviter(ctx, tenantID, req.InvitedByMembershipID); err != nil {
+		return nil, err
+	}
+	if req.InvitationID == "" {
+		return nil, employeeout.ErrInvitationNotFound
+	}
+
+	var invitation *employeedomain.Invitation
+	var rawToken string
+	var tokenHashValue string
+
+	now := time.Now().UTC()
+	expiresAt := now.Add(u.d.cfg.InvitationTTL)
+
+	err = u.d.Transactions.WithinTransaction(ctx, func(txctx context.Context) error {
+		found, err := u.d.Invitations.FindByID(txctx, tenantID, req.InvitationID)
+		if err != nil {
+			return err
+		}
+		invitation = found
+
+		switch invitation.Status() {
+		case employeedomain.InvitationStatusAccepted:
+			return employeedomain.ErrInvitationAlreadyAccepted
+		case employeedomain.InvitationStatusRevoked:
+			return employeedomain.ErrInvitationRevoked
+		}
+
+		rawToken, err = u.d.Tokens.Generate()
+		if err != nil {
+			return err
+		}
+		tokenHash, err := employeedomain.NewInvitationTokenHash(u.d.TokenHasher.Hash(rawToken))
+		if err != nil {
+			return err
+		}
+		tokenHashValue = tokenHash.Value()
+		if err := invitation.ReissueToken(tokenHash, expiresAt, now); err != nil {
+			return err
+		}
+		return u.d.Invitations.Update(txctx, invitation)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := u.d.Sender.SendInvitation(
+		ctx,
+		invitation.ID(),
+		invitation.TenantID(),
+		invitation.InvitedEmail().Value(),
+		rawToken,
+		tokenHashValue,
+		invitation.ExpiresAt(),
+	); err != nil {
+		u.d.markInvitationFailedBestEffort(ctx, invitation, invitation.ID())
+		return nil, err
+	}
+	return &employeein.ResendInvitationResponse{
+		InvitationID: invitation.ID(),
+		InvitedEmail: invitation.InvitedEmail().Value(),
+		ExpiresAt:    invitation.ExpiresAt(),
+	}, nil
+}

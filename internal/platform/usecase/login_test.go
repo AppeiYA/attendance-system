@@ -28,12 +28,15 @@ type stubPlatformSessionsRepo struct {
 	events  *[]string
 }
 
-func (r *stubPlatformSessionsRepo) Create(_ context.Context, session platformout.CreateRefreshSession) error {
+func (r *stubPlatformSessionsRepo) Create(
+	_ context.Context,
+	session platformout.CreateRefreshSession,
+) (*platformout.CreateResult, error) {
 	if r.events != nil {
 		*r.events = append(*r.events, "sessions.create")
 	}
 	r.created = append(r.created, session)
-	return nil
+	return &platformout.CreateResult{}, nil
 }
 
 func (r *stubPlatformSessionsRepo) Revoke(_ context.Context, tokenHash string) error {

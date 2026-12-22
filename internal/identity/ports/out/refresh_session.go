@@ -36,10 +36,30 @@ type RefreshSessionInfo struct {
 	IP         string
 }
 
+// EvictedSession describes a session removed by Create to stay within the
+// configured active-session cap.
+type EvictedSession struct {
+	SessionID  string
+	TenantID   uuid.UUID
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+	UserAgent  string
+	IP         string
+}
+
+// CreateResult reports session-cap enforcement. EvictedCount can be greater
+// than one when the store was already over the cap; Evicted carries the
+// least-recently-used victim when it is known.
+type CreateResult struct {
+	EvictedCount int
+	Evicted      *EvictedSession
+}
+
 // RefreshSessionRepository stores refresh sessions in Redis. Rotate must be
-// atomic and single-use; reuse revokes the whole family.
+// atomic and single-use; reuse revokes the whole family. Create must also
+// enforce the active-session cap atomically.
 type RefreshSessionRepository interface {
-	Create(ctx context.Context, session CreateRefreshSession) error
+	Create(ctx context.Context, session CreateRefreshSession) (*CreateResult, error)
 	Rotate(ctx context.Context, oldTokenHash, newTokenHash string) (*RefreshSession, error)
 	Revoke(ctx context.Context, tokenHash string) error
 	RevokeAll(ctx context.Context, userID string) error

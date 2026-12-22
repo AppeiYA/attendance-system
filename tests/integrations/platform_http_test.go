@@ -84,7 +84,7 @@ func TestIntegration_PlatformHTTPLifecycle(t *testing.T) {
 
 	// A tenant user token must not authenticate against the platform surface.
 	const userEmail = "tenant-user@example.com"
-	const userPassword = "tenant user password"
+	const userPassword = "TenantUserPassword1!"
 	env.registerVerifiedUser(t, userEmail, userPassword, "Tenant")
 	status, body = env.do("POST", identityBaseURL+"/auth/login", "", map[string]any{
 		"email": userEmail, "password": userPassword,

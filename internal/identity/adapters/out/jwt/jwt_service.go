@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 
 var (
 	ErrInvalidToken      = customerrors.NewUnauthorizedError("invalid or expired access token")
-	ErrInvalidSigningKey = fmt.Errorf("jwt: invalid signing key")
+	ErrInvalidSigningKey = customerrors.NewInternalServerError("jwt: invalid signing key")
 )
 
 const (
@@ -66,12 +67,12 @@ func NewService(cfg config.IdentityConfig) (*Service, error) {
 	for kid, pemBytes := range cfg.PublicKeysPEM {
 		key, err := parseRSAPublicKey(pemBytes)
 		if err != nil {
-			return nil, fmt.Errorf("parse public key %q: %w", kid, err)
+			return nil, customerrors.WrapInternalServerError(fmt.Sprintf("jwt: parse public key %q", kid), err)
 		}
 		publicKeys[kid] = key
 	}
 	if _, ok := publicKeys[cfg.ActiveKeyID]; !ok {
-		return nil, fmt.Errorf("active key id %q has no public key", cfg.ActiveKeyID)
+		return nil, customerrors.NewInternalServerError(fmt.Sprintf("active key id %q has no public key", cfg.ActiveKeyID))
 	}
 
 	return &Service{
@@ -227,18 +228,21 @@ func (s *Service) validate(
 func parseRSAPrivateKey(raw []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(raw)
 	if block == nil {
-		return nil, fmt.Errorf("%w: no PEM block", ErrInvalidSigningKey)
+		return nil, ErrInvalidSigningKey
 	}
 	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
 		return key, nil
 	}
 	anyKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidSigningKey, err)
+		return nil, customerrors.WrapInternalServerError(
+			"jwt: parse invalid private signing key",
+			errors.Join(ErrInvalidSigningKey, err),
+		)
 	}
 	key, ok := anyKey.(*rsa.PrivateKey)
 	if !ok {
-		return nil, fmt.Errorf("%w: not an RSA key", ErrInvalidSigningKey)
+		return nil, ErrInvalidSigningKey
 	}
 	return key, nil
 }
@@ -246,18 +250,21 @@ func parseRSAPrivateKey(raw []byte) (*rsa.PrivateKey, error) {
 func parseRSAPublicKey(raw []byte) (*rsa.PublicKey, error) {
 	block, _ := pem.Decode(raw)
 	if block == nil {
-		return nil, fmt.Errorf("%w: no PEM block", ErrInvalidSigningKey)
+		return nil, ErrInvalidSigningKey
 	}
 	if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
 		return key, nil
 	}
 	anyKey, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidSigningKey, err)
+		return nil, customerrors.WrapInternalServerError(
+			"jwt: parse invalid public signing key",
+			errors.Join(ErrInvalidSigningKey, err),
+		)
 	}
 	key, ok := anyKey.(*rsa.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("%w: not an RSA key", ErrInvalidSigningKey)
+		return nil, ErrInvalidSigningKey
 	}
 	return key, nil
 }

@@ -61,6 +61,10 @@ func (r *UserRepository) GetUserByID(ctx context.Context, id string) (*identityd
 	)
 }
 
+func (r *UserRepository) FindUserByID(ctx context.Context, id string) (*identitydomain.User, error) {
+	return r.GetUserByID(ctx, id)
+}
+
 func (r *UserRepository) getUser(ctx context.Context, query string, arg any) (*identitydomain.User, error) {
 	var model models.UserModel
 	if err := r.repository.Executor(ctx).GetContext(ctx, &model, query, arg); err != nil {

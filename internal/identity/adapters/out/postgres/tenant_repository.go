@@ -12,6 +12,7 @@ import (
 	identitydomain "github.com/AppeiYA/attendance-system/internal/identity/domain"
 	identityout "github.com/AppeiYA/attendance-system/internal/identity/ports/out"
 	appdb "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/db"
+	"github.com/lib/pq"
 )
 
 const tenantColumns = `id, name, slug, status, created_at, updated_at`
@@ -29,8 +30,14 @@ func NewTenantRepository(repository appdb.GlobalRepository) *TenantRepository {
 }
 
 func mapTenantWriteError(err error) error {
-	if isUniqueViolation(err) {
-		return identitydomain.ErrInvalidTenantSlug
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+		switch pqErr.Constraint {
+		case "tenants_slug_key":
+			return identitydomain.ErrInvalidTenantSlug
+		case "memberships_user_id_tenant_id_key":
+			return identityout.ErrMembershipAlreadyExists
+		}
 	}
 	return err
 }
@@ -99,6 +106,25 @@ func (r *TenantRepository) GetMembership(
 		tenantID.String(),
 	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, identityout.ErrMembershipNotFound
+		}
+		return nil, err
+	}
+	return model.ToDomain()
+}
+
+func (r *TenantRepository) FindMembershipByID(
+	ctx context.Context,
+	membershipID string,
+) (*identitydomain.Membership, error) {
+	var model models.MembershipModel
+	if err := r.repository.Executor(ctx).GetContext(
+		ctx,
+		&model,
+		`SELECT `+membershipColumns+` FROM memberships WHERE id = $1`,
+		membershipID,
+	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, identityout.ErrMembershipNotFound
 		}

@@ -17,8 +17,9 @@ var (
 	ErrRefreshSessionReused   = customerrors.NewUnauthorizedError("refresh token reuse detected")
 	ErrRefreshSessionStore    = customerrors.NewInternalServerError("refresh session store unavailable")
 
-	ErrEmailAlreadyRegistered = customerrors.NewConflictError("an account with this email already exists")
-	ErrInvalidCredentials     = customerrors.NewUnauthorizedError("invalid email or password")
-	ErrEmailNotVerified       = customerrors.NewForbiddenError("email address is not verified")
-	ErrInactiveAccount        = customerrors.NewUnauthorizedError("account is inactive")
+	ErrEmailAlreadyRegistered  = customerrors.NewConflictError("an account with this email already exists")
+	ErrMembershipAlreadyExists = customerrors.NewConflictError("user already belongs to this tenant")
+	ErrInvalidCredentials      = customerrors.NewUnauthorizedError("invalid email or password")
+	ErrEmailNotVerified        = customerrors.NewForbiddenError("email address is not verified")
+	ErrInactiveAccount         = customerrors.NewUnauthorizedError("account is inactive")
 )

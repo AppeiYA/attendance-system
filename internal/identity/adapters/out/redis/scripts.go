@@ -7,12 +7,68 @@ package identityredis
 
 const createScript = `
 local ttl = tonumber(ARGV[9])
+local max_sessions = tonumber(ARGV[11]) or 0
+local base = ARGV[13]
+local evicted_count = 0
+local evicted = {}
+
+-- Enforce the per-user cap before adding the new session. Members whose
+-- session hash has expired are pruned so a stale SET entry cannot inflate the
+-- count. When over the cap, evict least-recently-used sessions one at a time
+-- until adding this one keeps the user at the cap.
+if max_sessions > 0 then
+	local active = {}
+	local ids = redis.call('SMEMBERS', KEYS[3])
+	for _, sid in ipairs(ids) do
+		local token_hash = redis.call('GET', base .. 'session:' .. sid)
+		if token_hash then
+			local raw = redis.call('HGET', base .. 'token:' .. token_hash, 'last_used_ms')
+			local used = 0
+			if raw then
+				used = tonumber(raw) or 0
+			end
+			active[#active + 1] = {sid = sid, hash = token_hash, used = used}
+		else
+			redis.call('SREM', KEYS[3], sid)
+		end
+	end
+
+	while #active >= max_sessions do
+		local victim = 1
+		for i = 2, #active do
+			if active[i].used < active[victim].used then
+				victim = i
+			end
+		end
+		local chosen = table.remove(active, victim)
+		local victim_key = base .. 'token:' .. chosen.hash
+		local details = redis.call('HMGET', victim_key,
+			'tenant_id', 'created_at', 'last_used_at', 'user_agent', 'ip')
+		redis.call('SET', base .. 'used:' .. chosen.hash, chosen.sid, 'PX', ttl)
+		redis.call('DEL', victim_key)
+		redis.call('DEL', base .. 'session:' .. chosen.sid)
+		redis.call('SREM', KEYS[3], chosen.sid)
+		evicted_count = evicted_count + 1
+		if evicted_count == 1 then
+			evicted = {
+				chosen.sid,
+				details[1] or '',
+				details[2] or '',
+				details[3] or '',
+				details[4] or '',
+				details[5] or '',
+			}
+		end
+	end
+end
+
 redis.call('HSET', KEYS[1],
 	'session_id', ARGV[1],
 	'user_id', ARGV[2],
 	'tenant_id', ARGV[3],
 	'created_at', ARGV[4],
 	'last_used_at', ARGV[5],
+	'last_used_ms', ARGV[12],
 	'user_agent', ARGV[6],
 	'ip', ARGV[7],
 	'auth_version', ARGV[8])
@@ -20,7 +76,12 @@ redis.call('PEXPIRE', KEYS[1], ttl)
 redis.call('SET', KEYS[2], ARGV[10], 'PX', ttl)
 redis.call('SADD', KEYS[3], ARGV[1])
 redis.call('PEXPIRE', KEYS[3], ttl)
-return 1
+
+if evicted_count == 0 then
+	return {'ok', '0'}
+end
+return {'ok', tostring(evicted_count),
+	evicted[1], evicted[2], evicted[3], evicted[4], evicted[5], evicted[6]}
 `
 
 const rotateScript = `
@@ -54,6 +115,7 @@ redis.call('HSET', newKey,
 	'tenant_id', h['tenant_id'] or '',
 	'created_at', h['created_at'] or '',
 	'last_used_at', ARGV[5],
+	'last_used_ms', ARGV[6],
 	'user_agent', h['user_agent'] or '',
 	'ip', h['ip'] or '',
 	'auth_version', h['auth_version'] or '0')

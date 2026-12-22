@@ -32,6 +32,10 @@ type IdentityConfig struct {
 	PlatformRefreshTTL time.Duration
 	Leeway             time.Duration
 
+	// MaxActiveSessions caps a user's live refresh sessions. A new login
+	// evicts the least-recently-used session once the cap is reached.
+	MaxActiveSessions int
+
 	VerificationTokenTTL       time.Duration
 	VerificationResendCooldown time.Duration
 
@@ -55,6 +59,7 @@ const (
 	defaultPlatformAccessTTL  = 10 * time.Minute
 	defaultPlatformRefreshTTL = 8 * time.Hour
 	defaultIdentityLeeway     = 30 * time.Second
+	defaultMaxActiveSessions  = 5
 
 	defaultVerificationTokenTTL       = 24 * time.Hour
 	defaultVerificationResendCooldown = time.Minute
@@ -98,6 +103,11 @@ func LoadIdentityConfig() (*IdentityConfig, error) {
 		return nil, err
 	}
 	leeway, err := getTimeDurationEnv("JWT_LEEWAY", defaultIdentityLeeway)
+	if err != nil {
+		return nil, err
+	}
+
+	maxActiveSessions, err := getIntEnv("MAX_ACTIVE_SESSIONS", defaultMaxActiveSessions)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +164,9 @@ func LoadIdentityConfig() (*IdentityConfig, error) {
 		platformAccessTTL <= 0 || platformRefreshTTL <= 0 {
 		return nil, fmt.Errorf("identity token lifetimes must be positive")
 	}
+	if maxActiveSessions <= 0 {
+		return nil, fmt.Errorf("MAX_ACTIVE_SESSIONS must be positive")
+	}
 	if verificationTTL <= 0 || resetTTL <= 0 {
 		return nil, fmt.Errorf("identity token TTLs must be positive")
 	}
@@ -177,6 +190,7 @@ func LoadIdentityConfig() (*IdentityConfig, error) {
 		PlatformAccessTTL:  platformAccessTTL,
 		PlatformRefreshTTL: platformRefreshTTL,
 		Leeway:             leeway,
+		MaxActiveSessions:  maxActiveSessions,
 
 		VerificationTokenTTL:       verificationTTL,
 		VerificationResendCooldown: verificationCooldown,

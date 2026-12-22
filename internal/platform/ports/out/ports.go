@@ -25,6 +25,8 @@ type (
 
 	RefreshSessionRepository = identityout.RefreshSessionRepository
 	CreateRefreshSession     = identityout.CreateRefreshSession
+	CreateResult             = identityout.CreateResult
+	EvictedSession           = identityout.EvictedSession
 	RefreshSession           = identityout.RefreshSession
 )
 

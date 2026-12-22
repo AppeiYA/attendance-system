@@ -25,28 +25,39 @@ const (
 )
 
 type RefreshSessionRepository struct {
-	client sharedredis.Client
-	base   string
-	ttl    time.Duration
+	client      sharedredis.Client
+	base        string
+	ttl         time.Duration
+	maxSessions int
 }
 
 var _ identityout.RefreshSessionRepository = (*RefreshSessionRepository)(nil)
 
+// NewRefreshSessionRepository stores user refresh sessions. maxSessions caps
+// how many can be active for one user; Create evicts the least-recently-used
+// session when the cap is reached. A non-positive value disables the cap.
 func NewRefreshSessionRepository(
 	client sharedredis.Client,
 	keyPrefix string,
 	ttl time.Duration,
+	maxSessions int,
 ) *RefreshSessionRepository {
+	if maxSessions < 0 {
+		maxSessions = 0
+	}
 	return &RefreshSessionRepository{
-		client: client,
-		base:   keyPrefix + refreshKeyBase,
-		ttl:    ttl,
+		client:      client,
+		base:        keyPrefix + refreshKeyBase,
+		ttl:         ttl,
+		maxSessions: maxSessions,
 	}
 }
 
 // NewPlatformRefreshSessionRepository stores platform refresh sessions under
 // a separate key namespace. Sharing a namespace with tenant users would let a
 // session identifier collide across the two identity spaces.
+// Platform sessions are not capped: operators may need to stay signed in on
+// several consoles, and the platform surface has its own IP allowlist.
 func NewPlatformRefreshSessionRepository(
 	client sharedredis.Client,
 	keyPrefix string,
@@ -71,18 +82,19 @@ func (r *RefreshSessionRepository) ttlMillis() int64 {
 func (r *RefreshSessionRepository) Create(
 	ctx context.Context,
 	session identityout.CreateRefreshSession,
-) error {
+) (*identityout.CreateResult, error) {
 	if session.SessionID == "" || session.UserID == "" || session.TokenHash == "" {
-		return identityout.ErrRefreshSessionStore
+		return nil, identityout.ErrRefreshSessionStore
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC()
+	nowISO := now.Format(time.RFC3339Nano)
 	tenantID := ""
 	if session.TenantID != uuid.Nil {
 		tenantID = session.TenantID.String()
 	}
 
-	_, err := r.client.Eval(
+	result, err := r.client.Eval(
 		ctx,
 		createScript,
 		[]string{
@@ -93,18 +105,56 @@ func (r *RefreshSessionRepository) Create(
 		session.SessionID,
 		session.UserID,
 		tenantID,
-		now,
-		now,
+		nowISO,
+		nowISO,
 		session.UserAgent,
 		session.IP,
 		session.AuthVersion,
 		r.ttlMillis(),
 		session.TokenHash,
+		r.maxSessions,
+		now.UnixMilli(),
+		r.base,
 	)
 	if err != nil {
-		return identityout.ErrRefreshSessionStore
+		return nil, identityout.ErrRefreshSessionStore
 	}
-	return nil
+
+	values, ok := toStringSlice(result)
+	if !ok || len(values) < 2 || values[0] != "ok" {
+		return nil, identityout.ErrRefreshSessionStore
+	}
+
+	created := &identityout.CreateResult{}
+	count, err := strconv.Atoi(values[1])
+	if err != nil || count < 0 {
+		return nil, identityout.ErrRefreshSessionStore
+	}
+	created.EvictedCount = count
+
+	// Eviction details are advisory: the session was already created, so a
+	// malformed optional payload must not turn a successful login into a
+	// failure. The notification TODO consumes these when available.
+	if count > 0 && len(values) >= 8 {
+		evicted := &identityout.EvictedSession{
+			SessionID: values[2],
+			UserAgent: values[6],
+			IP:        values[7],
+		}
+		if values[3] != "" {
+			if tenantID, parseErr := uuid.Parse(values[3]); parseErr == nil {
+				evicted.TenantID = tenantID
+			}
+		}
+		if createdAt, parseErr := time.Parse(time.RFC3339Nano, values[4]); parseErr == nil {
+			evicted.CreatedAt = createdAt
+		}
+		if lastUsedAt, parseErr := time.Parse(time.RFC3339Nano, values[5]); parseErr == nil {
+			evicted.LastUsedAt = lastUsedAt
+		}
+		created.Evicted = evicted
+	}
+	return created, nil
 }
 
 func (r *RefreshSessionRepository) Rotate(
@@ -115,6 +165,7 @@ func (r *RefreshSessionRepository) Rotate(
 		return nil, identityout.ErrRefreshSessionNotFound
 	}
 
+	now := time.Now().UTC()
 	result, err := r.client.Eval(
 		ctx,
 		rotateScript,
@@ -123,7 +174,8 @@ func (r *RefreshSessionRepository) Rotate(
 		oldTokenHash,
 		newTokenHash,
 		r.ttlMillis(),
-		time.Now().UTC().Format(time.RFC3339Nano),
+		now.Format(time.RFC3339Nano),
+		now.UnixMilli(),
 	)
 	if err != nil {
 		return nil, identityout.ErrRefreshSessionStore

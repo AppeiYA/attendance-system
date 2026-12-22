@@ -9,6 +9,7 @@ type FrontendConfig struct {
 	VerificationPath  string
 	BaseURL           string
 	PasswordResetPath string
+	InvitationPath    string
 }
 
 func LoadFrontendConfig() (*FrontendConfig, error) {
@@ -30,10 +31,16 @@ func LoadFrontendConfig() (*FrontendConfig, error) {
 		return nil, fmt.Errorf("invalid FRONTEND_PASSWORD_RESET_PATH: %w", err)
 	}
 
+	invitationPath := getEnv("FRONTEND_INVITATION_PATH", "/accept-invitation")
+	if err := validateFrontendPath(invitationPath); err != nil {
+		return nil, fmt.Errorf("invalid FRONTEND_INVITATION_PATH: %w", err)
+	}
+
 	return &FrontendConfig{
 		VerificationPath:  verificationPath,
 		BaseURL:           baseURL,
 		PasswordResetPath: passwordResetPath,
+		InvitationPath:    invitationPath,
 	}, nil
 }
 

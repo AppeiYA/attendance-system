@@ -16,7 +16,7 @@ var (
 )
 
 func NewEmail(value string) (*Email, error) {
-	value = strings.ToLower(value)
+	value = strings.ToLower(strings.TrimSpace(value))
 	if !validateEmail(value) {
 		return nil, ErrInvalidEmailFormat
 	}

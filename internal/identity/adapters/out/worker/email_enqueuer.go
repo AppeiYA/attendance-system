@@ -9,6 +9,7 @@ import (
 	identityout "github.com/AppeiYA/attendance-system/internal/identity/ports/out"
 	asynq_ "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/asynq"
 	"github.com/AppeiYA/attendance-system/internal/shared/infrastructure/config"
+	customerrors "github.com/AppeiYA/attendance-system/internal/shared/infrastructure/errors"
 )
 
 // EmailEnqueuer adapts the shared asynq queue to the identity email queue port.
@@ -32,11 +33,11 @@ func (e *EmailEnqueuer) Enqueue(
 	message identityout.EmailMessage,
 ) error {
 	if e == nil || e.queue == nil {
-		return fmt.Errorf("email enqueuer is not configured")
+		return customerrors.NewInternalServerError("email enqueuer is not configured")
 	}
 	taskType, ok := emailTaskTypes[emailType]
 	if !ok {
-		return fmt.Errorf("unknown email type: %q", emailType)
+		return customerrors.NewInternalServerError(fmt.Sprintf("unknown email type: %q", emailType))
 	}
 	path := e.frontend.VerificationPath
 	if emailType == identityout.EmailTypePasswordReset {
@@ -59,12 +60,12 @@ func buildActionURL(baseURL, path, token string) (string, error) {
 	if err != nil || pathURL.IsAbs() || pathURL.Host != "" ||
 		pathURL.RawQuery != "" || pathURL.Fragment != "" ||
 		!strings.HasPrefix(pathURL.Path, "/") || strings.HasPrefix(pathURL.Path, "//") {
-		return "", fmt.Errorf("frontend email path must be an absolute path without query or fragment")
+		return "", customerrors.NewInternalServerError("frontend email path must be an absolute path without query or fragment")
 	}
 	base, err := url.Parse(baseURL)
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") ||
 		base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return "", fmt.Errorf("invalid frontend base URL")
+		return "", customerrors.NewInternalServerError("invalid frontend base URL")
 	}
 	actionURL := base.ResolveReference(pathURL)
 	query := actionURL.Query()

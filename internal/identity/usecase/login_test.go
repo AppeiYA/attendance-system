@@ -36,22 +36,36 @@ func (r *stubTenantRepo) ListMembershipsForUser(ctx context.Context, userID stri
 type stubSessionsRepo struct {
 	identityout.RefreshSessionRepository
 	createFn func(ctx context.Context, session identityout.CreateRefreshSession) error
+	listFn   func(ctx context.Context, userID string) ([]identityout.RefreshSessionInfo, error)
 	created  []identityout.CreateRefreshSession
 	revoked  []string
 	events   *[]string
 }
 
-func (r *stubSessionsRepo) Create(ctx context.Context, session identityout.CreateRefreshSession) error {
+func (r *stubSessionsRepo) List(
+	ctx context.Context,
+	userID string,
+) ([]identityout.RefreshSessionInfo, error) {
+	if r.listFn == nil {
+		return nil, nil
+	}
+	return r.listFn(ctx, userID)
+}
+
+func (r *stubSessionsRepo) Create(
+	ctx context.Context,
+	session identityout.CreateRefreshSession,
+) (*identityout.CreateResult, error) {
 	if r.events != nil {
 		*r.events = append(*r.events, "sessions.create")
 	}
 	if r.createFn != nil {
 		if err := r.createFn(ctx, session); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	r.created = append(r.created, session)
-	return nil
+	return &identityout.CreateResult{}, nil
 }
 
 func (r *stubSessionsRepo) Revoke(_ context.Context, tokenHash string) error {
