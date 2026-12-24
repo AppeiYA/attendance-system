@@ -16,4 +16,9 @@ const (
 	OrganizationDepartmentIDPrefix = "ode"
 	EmployeeIDPrefix               = "emp"
 	EmployeeInvitationIDPrefix     = "eiv"
+	ScheduleIDPrefix                    = "sch"
+	ScheduleDayIDPrefix                 = "sdy"
+	ShiftDefinitionIDPrefix             = "shd"
+	EmployeeScheduleAssignmentIDPrefix  = "esa"
+	ShiftInstanceIDPrefix               = "shi"
 )
